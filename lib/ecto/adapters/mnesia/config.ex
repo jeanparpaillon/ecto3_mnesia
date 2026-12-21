@@ -18,7 +18,10 @@ defmodule Ecto.Adapters.Mnesia.Config do
   def ensure_mnesia_config(config) do
     mnesia_dir = to_string(:mnesia.system_info(:directory))
 
-    if config.path != mnesia_dir do
+    # Mnesia gives its directory absolute; the configuration may be relative.
+    # Compared as written, they always differed, and every start of the
+    # repository restarted Mnesia, under whatever else used it.
+    if Path.expand(config.path) != Path.expand(mnesia_dir) do
       Logger.info("Set mnesia storage directory")
       Application.stop(:mnesia)
       Application.put_env(:mnesia, :dir, ~c"#{config.path}", persistent: true)

@@ -14,6 +14,17 @@ defmodule Ecto.Adapters.Mnesia.StorageIntegrationTest do
     %{options: options}
   end
 
+  describe "a repository started" do
+    test "on Mnesia's directory, written relative, does not restart Mnesia", %{options: options} do
+      ExUnit.CaptureLog.capture_log(fn -> :ok = Mnesia.storage_up(options) end)
+      mnesia = Process.whereis(:mnesia_sup)
+
+      start_supervised!({Ecto.Adapters.Mnesia.TestRepo, path: options.path})
+
+      assert Process.whereis(:mnesia_sup) == mnesia
+    end
+  end
+
   describe "#storage_up" do
     test "should write mnesia files", %{options: options} do
       ExUnit.CaptureLog.capture_log(fn ->

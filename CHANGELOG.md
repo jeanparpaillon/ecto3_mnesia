@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   adapter. Migrations are never run in a transaction, which Mnesia refuses
   for a table's creation. The commands of a migration (`create table`,
   `create index`, …) are not supported yet, and raise
+* Fix: starting a repository no longer restarts Mnesia when its directory is
+  configured as a relative path
 
 ### 0.3.0
 
