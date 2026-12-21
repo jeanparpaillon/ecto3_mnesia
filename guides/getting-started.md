@@ -24,7 +24,7 @@ cd blog
 Add the adapter, Ecto, and ecto_sql, which runs the migrations, to
 `mix.exs`:
 
-<!-- not in examples/blog: the example depends on the adapter of its repository by path -->
+<!-- not in examples/blog: the example depends on the adapter by path, its repository's or the package CI builds -->
 ```elixir
   defp deps do
     [

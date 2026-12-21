@@ -246,7 +246,8 @@ traps exits, and its `terminate/2` calls `:mnesia.sync_log/0`.
 ### 5.5 The example
 
 `examples/blog`, a Mix project of its own that depends on the repository by
-path, on `ecto ~> 3.15` and `ecto_sql ~> 3.15`, with a repository on Mnesia
+path (in CI, on the package that `mix hex.build` makes of it,
+[releasing.md](releasing.md) §3.2), on `ecto ~> 3.15` and `ecto_sql ~> 3.15`, with a repository on Mnesia
 and three migrations of this feature: `posts`, `comments` (referencing
 `posts`, an index on `post_id`), and an index on `posts.title`; a fourth,
 of feature #12, alters `posts` once it holds records

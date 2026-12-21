@@ -91,13 +91,53 @@ jobs:
       - run: mix deps.get --only prod
       - run: mix compile --warnings-as-errors
 
-  dependent:
-    name: a new project depends on it
+  # What Hex would serve: the package that `mix hex.build` makes, checked
+  # against git, then tried by the jobs `dependent` and `example`
+  # (docs/releasing.md §3.2). No list of files is kept by hand: `files:` of
+  # mix.exs is what decides, and this job what proves it.
+  package:
+    name: the package holds what git tracks
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
         with:
-          path: ecto3_mnesia
+          otp-version: '29'
+          elixir-version: '1.20'
+      # Building the package reads mix.exs only: no dependency is fetched.
+      - run: mix hex.build --unpack --output "$RUNNER_TEMP/ecto3_mnesia"
+      # hex_metadata.config is what Hex writes of mix.exs into the package,
+      # the one file of it that git does not track.
+      - name: Every file of lib/ that git tracks is in the package, and every file of the package is tracked
+        run: |
+          # comm needs the order of sort, whatever the runner's locale.
+          export LC_ALL=C
+          (cd "$RUNNER_TEMP/ecto3_mnesia" && find . -type f ! -path ./hex_metadata.config | sed 's|^\./||' | sort) > "$RUNNER_TEMP/package.txt"
+          cat "$RUNNER_TEMP/package.txt"
+          git ls-files lib | sort > "$RUNNER_TEMP/lib.txt"
+          git ls-files | sort > "$RUNNER_TEMP/tracked.txt"
+          missing=$(comm -23 "$RUNNER_TEMP/lib.txt" "$RUNNER_TEMP/package.txt")
+          untracked=$(comm -13 "$RUNNER_TEMP/tracked.txt" "$RUNNER_TEMP/package.txt")
+          if [ -n "$missing" ]; then echo "Tracked in lib/, not in the package:"; echo "$missing"; fi
+          if [ -n "$untracked" ]; then echo "In the package, not tracked:"; echo "$untracked"; fi
+          [ -z "$missing" ] && [ -z "$untracked" ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: ${{ runner.temp }}/ecto3_mnesia
+          if-no-files-found: error
+
+  dependent:
+    name: a new project depends on it
+    needs: package
+    runs-on: ubuntu-24.04
+    steps:
+      # The package, not the repository: what a user gets from Hex.
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+          path: ${{ runner.temp }}/ecto3_mnesia
+      - run: echo "ADAPTER_PATH=$RUNNER_TEMP/ecto3_mnesia" >> "$GITHUB_ENV"
       - uses: erlef/setup-beam@v1
         with:
           otp-version: '29'
@@ -151,11 +191,12 @@ jobs:
           EOF
       - name: Build it
         working-directory: ${{ runner.temp }}/app
-        env:
-          ADAPTER_PATH: ${{ github.workspace }}/ecto3_mnesia
         run: |
           mix deps.get
           mix compile --warnings-as-errors
+          # The adapter is the package.
+          mix deps | tee deps.txt
+          grep -F '* ecto3_mnesia ' deps.txt | grep -F "($ADAPTER_PATH) (mix)"
           # The development tasks of the adapter do not reach the project.
           if mix help | grep -E '^mix (benchmark|profile) '; then
             echo "mix benchmark or mix profile reached a dependent project"
@@ -166,8 +207,6 @@ jobs:
       # asks for confirmation and crashes unless it is given --yes.
       - name: Sync the rules for a coding agent
         working-directory: ${{ runner.temp }}/app
-        env:
-          ADAPTER_PATH: ${{ github.workspace }}/ecto3_mnesia
         run: |
           mix usage_rules.sync --yes
           cat AGENTS.md
@@ -179,12 +218,20 @@ jobs:
   # first (an alias), as guides/getting-started.md says.
   example:
     name: examples/blog migrates, runs and rolls back
+    needs: package
     runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: examples/blog
     steps:
       - uses: actions/checkout@v4
+      # The example runs on the package, not on the repository: its mix.exs
+      # reads ADAPTER_PATH.
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+          path: ${{ runner.temp }}/ecto3_mnesia
+      - run: echo "ADAPTER_PATH=$RUNNER_TEMP/ecto3_mnesia" >> "$GITHUB_ENV"
       - uses: erlef/setup-beam@v1
         id: beam
         with:
@@ -197,6 +244,10 @@ jobs:
           key: ${{ runner.os }}-example-otp${{ steps.beam.outputs.otp-version }}-elixir${{ steps.beam.outputs.elixir-version }}-${{ hashFiles('examples/blog/mix.lock') }}
       - run: mix deps.get
       - run: mix compile --warnings-as-errors
+      - name: The adapter is the package
+        run: |
+          mix deps | tee deps.txt
+          grep -F '* ecto3_mnesia ' deps.txt | grep -F "($ADAPTER_PATH) (mix)"
       - run: mix ecto.create
       # The last migration alters a table that holds records: posts are
       # written before it, as the application wrote them, and read after it,

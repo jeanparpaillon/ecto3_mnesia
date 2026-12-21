@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [tbd]
 
+* The package links to GitHub, and its documentation to the source of its
+  version. CI builds it, checks that it holds every file of `lib/` and
+  nothing git does not track, and runs `examples/blog` and a new project on
+  it, rather than on the repository
+
 * The repository option `durable_writes: true` makes each write reach the
   disc before it returns, at the cost of a write to disc for each. Without
   it, as before, a write is on disc up to two seconds after it returns, and

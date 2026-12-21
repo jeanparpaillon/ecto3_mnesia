@@ -141,8 +141,9 @@ the publishing of HexDocs, all in
   It links to HexDocs for the rest. The test checks its length and its code
   as for the guides. It is in `files:` of the package, with what Hex would
   take by default (`lib`, `mix.exs`, `README.md`, `LICENSE.md`,
-  `CHANGELOG.md`). [#14](https://github.com/jeanparpaillon/ecto3_mnesia/issues/14)
-  tests the package that `mix hex.build` makes.
+  `CHANGELOG.md`). CI tries the package that `mix hex.build` makes
+  ([releasing.md](releasing.md) §3.2), so a file left out of it is found by
+  the commit that leaves it out.
 - **`mix usage_rules.sync` is proved in CI**, in the job that makes a
   new project depend on the adapter: the project adds `{:usage_rules, "~>
   1.3", only: :dev}` and `usage_rules: [file: "AGENTS.md", usage_rules:
@@ -222,7 +223,7 @@ example goes, and each one is a mistake that an agent makes on Mnesia.
 
 The `dependent` job of CI syncs it (§3). `usage_rules` 1.3 reads a path
 dependency as it reads one from Hex, so the job proves the sync on the
-checkout, not after a release. Without a terminal, `mix usage_rules.sync`
+package unpacked ([releasing.md](releasing.md) §3.2), not after a release. Without a terminal, `mix usage_rules.sync`
 asks for confirmation and crashes: the job gives it `--yes`, and the README
 says so. The README shows the two lines of `mix.exs`, exempted from the
 example, which has no coding agent.

@@ -16,11 +16,13 @@ defmodule Blog.MixProject do
     [extra_applications: [:logger], mod: {Blog.Application, []}]
   end
 
-  # The adapter of this repository, as an application gets it from Hex: the
-  # release (#14) installs this example from there.
+  # The adapter of this repository, by default. CI sets ADAPTER_PATH to the
+  # package that `mix hex.build --unpack` makes of it, so that the example
+  # runs on what Hex would serve. An application of your own depends on Hex:
+  # {:ecto3_mnesia, "~> 1.0"}.
   defp deps do
     [
-      {:ecto3_mnesia, path: "../.."},
+      {:ecto3_mnesia, path: System.get_env("ADAPTER_PATH", "../..")},
       {:ecto, "~> 3.15"},
       # Migrations: an application that runs them depends on ecto_sql.
       {:ecto_sql, "~> 3.15"}

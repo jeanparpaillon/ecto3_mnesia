@@ -1,16 +1,21 @@
 defmodule EctoMnesia.MixProject do
   use Mix.Project
 
+  # The version published, written here rather than taken from git: a
+  # package is built without its repository (docs/releasing.md §3.1).
+  @version "0.2.2"
+  @source_url "https://github.com/jeanparpaillon/ecto3_mnesia"
+
   def project do
     [
       name: "Ecto3 Mnesia",
       app: :ecto3_mnesia,
-      version: "0.2.2",
+      version: @version,
       elixir: "~> 1.15",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
       dialyzer: dialyzer(),
-      source_url: "https://github.com/jeanparpaillon/ecto3_mnesia",
+      source_url: @source_url,
       description: description(),
       package: package(),
       docs: docs(),
@@ -78,21 +83,22 @@ defmodule EctoMnesia.MixProject do
       # Hex's defaults, and the rules that `mix usage_rules.sync` copies
       # into a project's agent instructions, from the root of the package.
       files: ~w(lib mix.exs README.md LICENSE.md CHANGELOG.md usage-rules.md),
-      links: %{
-        "Gitlab" => "https://gitlab.com/patatoid/ecto3_mnesia"
-      }
+      links: %{"GitHub" => @source_url}
     }
   end
 
   defp description do
-    """
-    Mnesia adapter for Ecto 3
-    """
+    "An Ecto adapter for Mnesia, the distributed database of Erlang/OTP: " <>
+      "schemas, queries, preloads and transactions on its tables, and the " <>
+      "migrations of ecto_sql."
   end
 
   defp docs do
     [
       main: "readme",
+      # HexDocs links each page to the source of the tag it was published
+      # from.
+      source_ref: "v#{@version}",
       # In :dev, where the docs are built, test/benchmark is compiled for
       # `mix benchmark` and `mix profile`: its modules never ship, and get no
       # page.
