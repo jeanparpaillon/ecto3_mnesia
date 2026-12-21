@@ -28,10 +28,18 @@ defmodule EctoMnesia.MixProject do
 
   def application do
     [
-      extra_applications: [:logger, :mnesia]
+      extra_applications: [:logger, :mnesia] ++ dev_applications(Mix.env())
     ]
   end
 
+  # `mix profile` (test/benchmark) calls :fprof, which is in :tools. Only in
+  # the environments that compile test/benchmark: a dependent application
+  # builds this one in :prod and must not need :tools.
+  defp dev_applications(env) when env in [:dev, :test], do: [:tools]
+  defp dev_applications(_), do: []
+
+  # test/benchmark holds `mix benchmark` and `mix profile`: they run in this
+  # repository and never ship with the package.
   defp elixirc_paths(:test), do: ["lib", "test/support", "test/benchmark"]
   defp elixirc_paths(:dev), do: ["lib", "test/benchmark"]
   defp elixirc_paths(_), do: ["lib"]
@@ -39,13 +47,13 @@ defmodule EctoMnesia.MixProject do
   defp deps do
     [
       {:ecto, "~> 3.11"},
-      {:credo, ">= 0.0.0"},
+      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.21", only: [:dev], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev], runtime: false},
       # Benchmarks
-      {:benchee, "~> 1.0", only: [:dev, :test]},
-      {:benchee_html, "~> 1.0", only: [:dev, :test]},
-      {:benchee_json, "~> 1.0", only: [:dev, :test]}
+      {:benchee, "~> 1.0", only: [:dev, :test], runtime: false},
+      {:benchee_html, "~> 1.0", only: [:dev, :test], runtime: false},
+      {:benchee_json, "~> 1.0", only: [:dev, :test], runtime: false}
     ]
   end
 
@@ -77,7 +85,9 @@ defmodule EctoMnesia.MixProject do
 
   defp dialyzer do
     [
-      plt_add_apps: [:mnesia, :mix],
+      # :benchee is runtime: false, so not in the PLT by itself; `mix benchmark`
+      # (test/benchmark) calls it.
+      plt_add_apps: [:mnesia, :mix, :benchee],
       plt_core_path: "priv/plts",
       plt_file: {:no_warn, "priv/plts/dialyzer.plt"},
       ignore_warnings: ".dialyzer_ignore.exs"

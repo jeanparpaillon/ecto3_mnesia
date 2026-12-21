@@ -7,15 +7,13 @@ defmodule Mix.Tasks.Profile do
 
   use Mix.Task
 
-  require Logger
-
   alias Ecto.Adapters.Mnesia.Benchmark.Queries
   alias Ecto.Adapters.Mnesia.Benchmark.Repo
   alias Ecto.Adapters.Mnesia.Benchmark.Schema
 
   @default_n 1000
 
-  @base_dir Path.join(__DIR__, "../../../profile") |> Path.expand()
+  @base_dir Path.join(__DIR__, "../../../../profile") |> Path.expand()
   @mnesia_dir Path.join(@base_dir, "mnesia") |> to_charlist()
 
   @impl Mix.Task

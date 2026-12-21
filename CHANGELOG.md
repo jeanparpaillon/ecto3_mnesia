@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fix: a record with a `nil` date or time field can be read on Ecto 3.11+
 * Fix: `order_by`, and the preload of a `has_many`, return rows on Ecto 3.12+
 * Fix: `x in ^[]` matches nothing, and binds no other parameter of the query
+* `mix benchmark` and `mix profile` no longer ship with the package: they
+  run in this repository only. The package compiles as a dependency (in
+  `:prod`), and `credo` is no longer a runtime dependency.
 
 ### 0.3.0
 
