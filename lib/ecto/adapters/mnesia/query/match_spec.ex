@@ -49,6 +49,47 @@ defmodule Ecto.Adapters.Mnesia.Query.MatchSpec do
     }
   end
 
+  @doc """
+  The records `filters` name, as `update/6` and `delete/4` of
+  `Ecto.Adapter.Schema` give them: the primary key, and the field of an
+  optimistic lock. Read by key, with the lock to write them; the other
+  filters are compared with `=:=`.
+
+  Nothing of it is cached, as Ecto does not cache these calls: what it builds
+  at each call is the key.
+  """
+  @spec read_filtered(Source.t(), Keyword.t()) :: [tuple()]
+  def read_filtered(%Source{table: table, index: index} = source, filters) do
+    table
+    |> :mnesia.read(filtered_key(source, filters), :write)
+    |> Enum.filter(fn record ->
+      Enum.all?(filters, fn {attribute, value} -> elem(record, index[attribute]) === value end)
+    end)
+  end
+
+  # The tuple of a composite primary key is :__key__, in the order of the
+  # primary key (Record).
+  defp filtered_key(
+         %Source{attributes: [:__key__ | _], primary_key: primary_key} = source,
+         filters
+       ),
+       do: primary_key |> Enum.map(&filter!(source, filters, &1)) |> List.to_tuple()
+
+  defp filtered_key(%Source{attributes: [key | _]} = source, filters),
+    do: filter!(source, filters, key)
+
+  defp filter!(source, filters, attribute) do
+    case Keyword.fetch(filters, attribute) do
+      {:ok, value} ->
+        value
+
+      :error ->
+        raise ArgumentError,
+              "the key #{inspect(attribute)} of table #{inspect(source.table)} is not among " <>
+                "the filters #{inspect(filters)}"
+    end
+  end
+
   ## The conditions
 
   # The `wheres` of a query, joined by the operator of each: `or_where` is an

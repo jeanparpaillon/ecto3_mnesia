@@ -201,12 +201,10 @@ defmodule Ecto.Adapters.Mnesia do
   @impl Ecto.Adapter.Schema
   def update(_adapter_meta, schema_meta, params, filters, returning, _opts) do
     source = Source.new(schema_meta)
-    {_cache, prepared} = Mnesia.Query.Qlc.query(:all, [], [source])
-    query = prepared.(filters)
 
     # The record is read and written in one transaction: in two, a record
     # deleted in between was written back.
-    case tc_tx(fn -> update_one(query, params, source) end) do
+    case tc_tx(fn -> update_one(source, filters, params) end) do
       {time, {:atomic, nil}} ->
         Logger.debug(
           "QUERY ERROR source=#{inspect(source.table)} type=update db=#{time}µs \"No results\""
@@ -234,12 +232,10 @@ defmodule Ecto.Adapters.Mnesia do
   @impl Ecto.Adapter.Schema
   def delete(_adapter_meta, schema_meta, filters, returning, _opts) do
     source = Source.new(schema_meta)
-    {_cache, prepared} = Mnesia.Query.Qlc.query(:all, [], [source])
-    query = prepared.(filters)
 
     # The record is read and deleted in one transaction, so that nothing
     # writes between the two, and `returning` is answered from what was read.
-    case tc_tx(fn -> delete_one(query, source) end) do
+    case tc_tx(fn -> delete_one(source, filters) end) do
       {time, {:atomic, nil}} ->
         Logger.debug(
           "QUERY ERROR source=#{inspect(source.table)} type=delete db=#{time}µs \"No results\""
@@ -500,38 +496,28 @@ defmodule Ecto.Adapters.Mnesia do
     end
   end
 
-  # The answer of a query on all the attributes, in their order: its first
-  # element is the Mnesia key (`__key__` when the primary key is composite).
-  defp delete_one(query, source) do
-    query.([])
-    |> Mnesia.Query.Qlc.answers(nil, nil).([])
-    |> Enum.to_list()
-    |> case do
+  # The key of Mnesia is the first element after the record name, whatever
+  # the primary key: :__key__ when it is composite.
+  defp delete_one(source, filters) do
+    case Mnesia.Query.MatchSpec.read_filtered(source, filters) do
       [] ->
         nil
 
-      [answer] ->
-        [key | _] = values = Tuple.to_list(answer)
-        :ok = :mnesia.delete(source.table, key, :write)
-        List.to_tuple([source.record_name | values])
+      [record] ->
+        :ok = :mnesia.delete(source.table, elem(record, 1), :write)
+        record
     end
   end
 
-  defp update_one(query, params, source) do
-    query.(params)
-    |> Mnesia.Query.Qlc.answers(nil, nil).(params)
-    |> Enum.to_list()
-    |> case do
+  defp update_one(source, filters, params) do
+    case Mnesia.Query.MatchSpec.read_filtered(source, filters) do
       [] -> nil
-      [attributes] -> do_update(attributes, params, source)
+      [record] -> do_update(record, params, source)
     end
   end
 
-  defp do_update(orig, updates, source) do
-    updated =
-      orig
-      |> Record.new(source)
-      |> Record.update(updates, source)
+  defp do_update(record, updates, source) do
+    updated = Record.update(record, updates, source)
 
     params = Record.select(updated, source.attributes, source)
 

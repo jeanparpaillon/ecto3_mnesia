@@ -93,6 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   where it required both
 * Fix: `Repo.stream/2` returns the rows in the order of the query's
   `order_by`
+* `Repo.update/2` and `Repo.delete/2` read their record by key, with a lock to
+  write it, where they built and interpreted a QLC query at each call
 
 ### 0.3.0
 

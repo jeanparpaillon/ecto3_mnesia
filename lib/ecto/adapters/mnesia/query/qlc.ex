@@ -217,10 +217,7 @@ defmodule Ecto.Adapters.Mnesia.Query.Qlc do
   defp qualifiers(context, wheres) do
     context =
       wheres
-      |> Enum.map(fn
-        %BooleanExpr{expr: expr} -> untype(expr)
-        {field, value} -> {field, value}
-      end)
+      |> Enum.map(fn %BooleanExpr{expr: expr} -> untype(expr) end)
       |> Enum.reduce(context, fn where, acc ->
         {qlc, acc} = to_qlc(where, acc)
         %{acc | qualifiers: [qlc | acc.qualifiers]}
@@ -253,12 +250,6 @@ defmodule Ecto.Adapters.Mnesia.Query.Qlc do
 
   # Returns erlang forms from Ecto Query AST
   defp to_qlc(true, context), do: {{:atom, 1, true}, context}
-
-  defp to_qlc({field, value}, %{sources: [source]} = context) do
-    erl_var = Source.to_erl_var(source, field)
-    {var, context} = Context.extra_binding(context, value)
-    {{:op, 1, :==, {:var, 1, erl_var}, {:var, 1, var}}, context}
-  end
 
   defp to_qlc(
          {:and, [], [a, b]},
