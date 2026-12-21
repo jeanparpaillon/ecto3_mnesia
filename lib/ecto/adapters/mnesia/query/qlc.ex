@@ -53,7 +53,7 @@ defmodule Ecto.Adapters.Mnesia.Query.Qlc do
   end
 
   @spec answers(limit :: query_expr() | nil, offset :: query_expr() | nil) ::
-          (query_handle :: :qlc.query_handle(), context :: Keyword.t() -> list(tuple()))
+          (query_handle :: :qlc.query_handle(), params :: list() -> Enumerable.t())
   def answers(limit, offset) do
     fn query, params ->
       Stream.resource(
@@ -69,16 +69,20 @@ defmodule Ecto.Adapters.Mnesia.Query.Qlc do
           {cursor, limit}
         end,
         fn
-          {cursor, 0} ->
-            {:halt, cursor}
+          {_cursor, 0} = acc ->
+            {:halt, acc}
 
-          {cursor, limit} ->
+          {cursor, limit} = acc ->
             case :qlc.next_answers(cursor, limit) do
-              [] -> {:halt, cursor}
+              [] -> {:halt, acc}
               results -> {results, {cursor, max(0, limit - length(results))}}
             end
         end,
-        fn cursor -> :qlc.delete_cursor(cursor) end
+        # The accumulator, not the cursor alone: when the stream is
+        # interrupted (Mnesia restarts a transaction on a lock conflict by
+        # exiting it), this is called with the last accumulator, and
+        # :qlc.delete_cursor/1 raised on it, turning the restart into a failure.
+        fn {cursor, _limit} -> :qlc.delete_cursor(cursor) end
       )
     end
   end

@@ -50,9 +50,7 @@ defmodule Ecto.Adapters.MnesiaTransactionIntegrationTest do
     end
 
     test "#in_transaction should return true in transaction" do
-      Repo.transaction(fn ->
-        assert Repo.in_transaction?() == false
-      end)
+      assert {:ok, true} = Repo.transaction(fn -> Repo.in_transaction?() end)
     end
   end
 

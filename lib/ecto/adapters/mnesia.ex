@@ -13,6 +13,8 @@ defmodule Ecto.Adapters.Mnesia do
 
   import Ecto.Query
 
+  @rollback {__MODULE__, :rollback}
+
   alias Ecto.Adapters.Mnesia
   alias Ecto.Adapters.Mnesia.Config
   alias Ecto.Adapters.Mnesia.Connection
@@ -135,11 +137,8 @@ defmodule Ecto.Adapters.Mnesia do
            |> answers.(params)
            |> Enum.map(&Tuple.to_list(&1))
          end) do
-      {:atomic, result} ->
-        result
-
-      _ ->
-        []
+      {:atomic, result} -> result
+      {:aborted, reason} -> abort!(reason)
     end
   end
 
@@ -172,6 +171,9 @@ defmodule Ecto.Adapters.Mnesia do
         )
 
         {:invalid, constraints}
+
+      {_time, {:aborted, reason}} ->
+        abort!(reason)
     end
   end
 
@@ -188,40 +190,20 @@ defmodule Ecto.Adapters.Mnesia do
     {_cache, prepared} = Mnesia.Query.Qlc.query(:all, [], [source])
     query = prepared.(filters)
 
-    select_fun = fn ->
-      try do
-        query.(params) |> Mnesia.Query.Qlc.answers(nil, nil).(params) |> Enum.to_list()
-      rescue
-        _ ->
-          {:atomic, []}
-      end
-    end
-
-    with {select_time, {:atomic, [attributes]}} <-
-           tc_tx(select_fun),
-         {update_time, {:atomic, update}} <-
-           tc_tx(fn ->
-             try do
-               do_update(attributes, params, source)
-             rescue
-               _ ->
-                 {:atomic, nil}
-             end
-           end) do
-      result = Record.select(update, returning, source)
-
-      Logger.debug(
-        "QUERY OK source=#{inspect(source.table)} type=update db=#{select_time + update_time}µs"
-      )
-
-      {:ok, result}
-    else
-      {time, {:atomic, []}} ->
+    # The record is read and written in one transaction: in two, a record
+    # deleted in between was written back.
+    case tc_tx(fn -> update_one(query, params, source) end) do
+      {time, {:atomic, nil}} ->
         Logger.debug(
           "QUERY ERROR source=#{inspect(source.table)} type=update db=#{time}µs \"No results\""
         )
 
         {:error, :stale}
+
+      {time, {:atomic, updated}} ->
+        Logger.debug("QUERY OK source=#{inspect(source.table)} type=update db=#{time}µs")
+
+        {:ok, Record.select(updated, returning, source)}
 
       {time, {:aborted, {:invalid, constraints}}} ->
         Logger.debug(
@@ -229,6 +211,9 @@ defmodule Ecto.Adapters.Mnesia do
         )
 
         {:invalid, constraints}
+
+      {_time, {:aborted, reason}} ->
+        abort!(reason)
     end
   end
 
@@ -253,12 +238,8 @@ defmodule Ecto.Adapters.Mnesia do
 
         {:ok, Record.select(record, returning, source)}
 
-      {time, {:aborted, constraints}} ->
-        Logger.debug(
-          "QUERY ERROR source=#{inspect(source.table)} type=delete db=#{time}µs #{inspect(constraints)}"
-        )
-
-        {:invalid, constraints}
+      {_time, {:aborted, reason}} ->
+        abort!(reason)
     end
   end
 
@@ -269,14 +250,18 @@ defmodule Ecto.Adapters.Mnesia do
   def transaction(_adapter_meta, _options, function) when is_function(function, 0) do
     case :mnesia.transaction(function) do
       {:atomic, result} -> {:ok, result}
-      {:aborted, reason} -> {:error, reason}
+      {:aborted, {@rollback, value}} -> {:error, value}
+      {:aborted, reason} -> abort!(reason)
     end
   end
 
   @impl Ecto.Adapter.Transaction
+  @spec rollback(Ecto.Adapter.adapter_meta(), term()) :: no_return()
   def rollback(_adapter_meta, value) do
     if :mnesia.is_transaction() do
-      throw(:mnesia.abort(value))
+      # Tagged, so that transaction/3 tells it from an abort of Mnesia, which
+      # raises.
+      :mnesia.abort({@rollback, value})
     else
       raise "not inside transaction"
     end
@@ -322,6 +307,9 @@ defmodule Ecto.Adapters.Mnesia do
         )
 
         {0, nil}
+
+      {_time, {:aborted, reason}} ->
+        abort!(reason)
     end
   end
 
@@ -347,12 +335,8 @@ defmodule Ecto.Adapters.Mnesia do
 
         {:ok, {length(result), result}}
 
-      {time, {:aborted, error}} ->
-        Logger.debug(
-          "QUERY ERROR sources=#{inspect(sources)} type=all db=#{time}µs #{inspect(error)}"
-        )
-
-        {:ok, {0, []}}
+      {_time, {:aborted, reason}} ->
+        abort!(reason)
     end
   end
 
@@ -384,12 +368,8 @@ defmodule Ecto.Adapters.Mnesia do
 
         {:ok, {length(result), result}}
 
-      {time, {:aborted, error}} ->
-        Logger.debug(
-          "QUERY ERROR sources=#{sources |> Enum.map_join(",", & &1.table)} type=update_all db=#{time}µs #{inspect(error)}"
-        )
-
-        {:ok, {0, nil}}
+      {_time, {:aborted, reason}} ->
+        abort!(reason)
     end
   end
 
@@ -427,12 +407,8 @@ defmodule Ecto.Adapters.Mnesia do
 
         {:ok, {length(records), result}}
 
-      {time, {:aborted, error}} ->
-        Logger.debug(
-          "QUERY ERROR sources=#{sources |> Enum.map_join(",", & &1.table)} type=delete_all db=#{time}µs #{inspect(error)}"
-        )
-
-        {:ok, {0, nil}}
+      {_time, {:aborted, reason}} ->
+        abort!(reason)
     end
   end
 
@@ -503,10 +479,16 @@ defmodule Ecto.Adapters.Mnesia do
         :ok = :mnesia.delete(source.table, key, :write)
         List.to_tuple([source.record_name | values])
     end
-  rescue
-    # Kept as it was: a failure reads as "no row matched" until task 1.3
-    # makes it raise.
-    _ -> nil
+  end
+
+  defp update_one(query, params, source) do
+    query.(params)
+    |> Mnesia.Query.Qlc.answers(nil, nil).(params)
+    |> Enum.to_list()
+    |> case do
+      [] -> nil
+      [attributes] -> do_update(attributes, params, source)
+    end
   end
 
   defp do_update(orig, updates, source) do
@@ -557,4 +539,23 @@ defmodule Ecto.Adapters.Mnesia do
   end
 
   defp tc_tx(fun), do: :timer.tc(:mnesia, :transaction, [fun])
+
+  # Raises what made :mnesia.transaction/1 abort. Its callers first match the
+  # aborts they answer themselves: {:invalid, constraints}, and a rollback.
+  #
+  # Mnesia returns an exception raised inside the transaction as
+  # {exception, stacktrace}, an Erlang error as {reason, stacktrace} and a
+  # throw as {:throw, value}: each is raised again as it was. Anything else
+  # ({:no_exists, table}, an exit, :mnesia.abort/1) is
+  # Ecto.Adapters.Mnesia.Error.
+  defp abort!({exception, stacktrace}) when is_exception(exception) and is_list(stacktrace),
+    do: reraise(exception, stacktrace)
+
+  defp abort!({:throw, value}), do: throw(value)
+
+  defp abort!({reason, [{module, _fun, _arity, location} | _] = stacktrace})
+       when is_atom(module) and is_list(location),
+       do: :erlang.raise(:error, reason, stacktrace)
+
+  defp abort!(reason), do: raise(Mnesia.Error, reason: reason)
 end

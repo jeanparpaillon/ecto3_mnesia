@@ -16,6 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `mix benchmark` and `mix profile` no longer ship with the package: they
   run in this repository only. The package compiles as a dependency (in
   `:prod`), and `credo` is no longer a runtime dependency.
+* A query or a write that Mnesia aborts raises, where it read as no rows or
+  as a constraint error: an exception is raised again as it was, any other
+  reason as `Ecto.Adapters.Mnesia.Error`. Inside `Repo.transaction/2`, the
+  transaction is rolled back and the caller gets the exception, not
+  `{:error, reason}`, which is now only a `Repo.rollback/1`
+* Fix: `Repo.update/2` of a record deleted meanwhile no longer writes it back:
+  it is read and written in one transaction
+* Fix: `Repo.all/2` no longer returns `[]` when Mnesia restarts its
+  transaction on a lock conflict
 
 ### 0.3.0
 
