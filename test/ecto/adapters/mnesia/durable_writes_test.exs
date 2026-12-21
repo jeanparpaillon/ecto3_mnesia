@@ -112,6 +112,11 @@ defmodule Ecto.Adapters.Mnesia.DurableWritesTest do
         args: Enum.flat_map(:code.get_path(), &[~c"-pa", &1])
       })
 
+    # Code.eval_quoted/2 needs the application :elixir started: on Elixir
+    # 1.15, CI's lowest job, a peer has not, and its table :elixir_config
+    # does not exist.
+    {:ok, _} = :peer.call(peer, :application, :ensure_all_started, [:elixir])
+
     eval(
       peer,
       quote do
