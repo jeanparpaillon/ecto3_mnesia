@@ -72,6 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   versions and the foreign keys, reaches the disc: stopping the repository
   syncs Mnesia's log. Mix halts the VM without stopping Mnesia, and the next
   run found no version recorded
+* `examples/blog`, an application that creates its storage, migrates, runs
+  and rolls back, in CI; the README's section on migrations quotes it
 * Fix: starting a repository no longer restarts Mnesia when its directory is
   configured as a relative path
 * Fix: `Repo.update_all/3` with a parameter in its `where` updates the rows

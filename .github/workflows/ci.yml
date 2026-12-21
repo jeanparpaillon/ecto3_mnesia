@@ -155,6 +155,36 @@ jobs:
             exit 1
           fi
 
+  # An application, not the adapter's tests: examples/blog creates its
+  # storage, migrates, runs its tests in a VM started after the migrations,
+  # and rolls back (docs/migrations.md §6.5).
+  example:
+    name: examples/blog migrates, runs and rolls back
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: examples/blog
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        id: beam
+        with:
+          otp-version: '29'
+          elixir-version: '1.20'
+      # The dependencies only: Mnesia's directory, under _build, starts empty.
+      - uses: actions/cache@v4
+        with:
+          path: examples/blog/deps
+          key: ${{ runner.os }}-example-otp${{ steps.beam.outputs.otp-version }}-elixir${{ steps.beam.outputs.elixir-version }}-${{ hashFiles('examples/blog/mix.lock') }}
+      - run: mix deps.get
+      - run: mix compile --warnings-as-errors
+      - run: mix ecto.create
+      - run: mix ecto.migrate
+      - run: mix test
+      - run: mix ecto.rollback --all
+      - name: Only the adapter's tables are left
+        run: mix run scripts/rolled_back.exs
+
   lint:
     runs-on: ubuntu-24.04
     steps:
