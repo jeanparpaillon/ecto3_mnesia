@@ -30,9 +30,10 @@ defmodule Ecto.Adapters.Mnesia do
   @impl Ecto.Adapter
   defmacro __before_compile__(_env), do: []
 
+  # Mnesia has no connection to check out: the repository starts once its
+  # tables are loaded (Connection), and the function runs.
   @impl Ecto.Adapter
-  def checkout(meta, _options, function) do
-    :ok = Connection.checkout(meta)
+  def checkout(_meta, _options, function) do
     Process.put({__MODULE__, :checkout}, true)
 
     ret = function.()

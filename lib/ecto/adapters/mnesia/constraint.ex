@@ -53,23 +53,4 @@ defmodule Ecto.Adapters.Mnesia.Constraint do
       {:atomic, c} -> c
     end
   end
-
-  @doc """
-  Ensure constraints table has been created
-  """
-  def ensure_table(nodes) do
-    case :mnesia.create_table(@table,
-           disc_copies: nodes,
-           attributes: [:table, :constraint],
-           type: :bag,
-           storage_properties: [dets: [auto_save: 5_000]],
-           load_order: 100
-         ) do
-      {:atomic, :ok} ->
-        :mnesia.wait_for_tables([@table], 1_000)
-
-      {:aborted, {:already_exists, @table}} ->
-        :mnesia.wait_for_tables([@table], 1_000)
-    end
-  end
 end

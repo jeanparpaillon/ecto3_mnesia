@@ -132,8 +132,10 @@ the repository, as follows:
   on insert and update as those of the old API. It names tables and columns,
   not `%Source{}`: the sources are built when the constraint is checked, so a
   later `alter` (#12) cannot leave them stale. `Constraint.ForeignKey`,
-  persisted by the old API with the `%Source{}` of both ends, is still read.
-  Both structs are persisted: fields are added, never renamed or removed.
+  which the old API persisted with the `%Source{}` of both ends, is gone
+  with it (#12): `Connection` converts each such row to `Reference`s at
+  start. `Reference` is persisted: fields are added, never renamed or
+  removed.
   `on_delete` and `on_update` other than `:nothing` are passed over with a
   warning until #12, whatever `:unsupported_ddl` says: they are not
   unsupported, only not yet.
@@ -169,8 +171,9 @@ attributes in another order is read with the old positions, silently.
 Every DDL command therefore empties Ecto's query cache, the ETS table
 `adapter_meta.cache` that `execute_ddl/3` is given.
 
-`%Source{}` is persisted inside the foreign keys of the old API: its fields
-keep their names, and new ones are added, not renamed.
+`%Source{}` was persisted inside the foreign keys of the old API, which
+`Connection` converts at start from their fields alone (`name`, the
+`table` of `from` and `to`, `fields`): those keep their names.
 
 ### 5.2 The migration commands
 
@@ -222,8 +225,7 @@ table.
 `lock_for_migrations/3` and `supports_ddl_transaction?/0` as decided. At
 start, `Connection` waits in `init/1` for all tables of
 `:mnesia.system_info(:tables)` but `schema`: a query checks nothing out, and
-read a table on disc before it was loaded. `Migrator.run/3`'s `sync` option
-is useless since, and goes with the old API in #12.
+read a table on disc before it was loaded.
 
 Mnesia writes a transaction to its log, which reaches the disc when Mnesia
 stops, or later; the schema (tables, indexes, properties) is written at

@@ -1,6 +1,7 @@
 defmodule Ecto.Adapters.Mnesia.SourceTest do
-  use ExUnit.Case, async: false
+  use Ecto.Adapters.Mnesia.RepoCase, async: false
 
+  alias Ecto.Adapters.Mnesia.Migrations
   alias Ecto.Adapters.Mnesia.Source
 
   defmodule SimpleSchema do
@@ -39,12 +40,44 @@ defmodule Ecto.Adapters.Mnesia.SourceTest do
     end
   end
 
+  # The tables as 0.3 made them from these schemas: their layout is read
+  # from Mnesia, their primary key from the schema.
+  setup_all do
+    :ok =
+      Migrations.create_as_0_3!(:layout_simple, SimpleSchema, [
+        :id,
+        :field,
+        :inserted_at,
+        :updated_at
+      ])
+
+    :ok =
+      Migrations.create_as_0_3!(:layout_comp_key, CompKeySchema, [
+        :__key__,
+        :key1,
+        :key2,
+        :field,
+        :inserted_at,
+        :updated_at
+      ])
+
+    :ok =
+      Migrations.create_as_0_3!(:layout_keys_source, KeysSourceSchema, [
+        :__key__,
+        :source_key1,
+        :key2,
+        :source_field,
+        :inserted_at,
+        :updated_at
+      ])
+  end
+
   describe ".new" do
     test "SimpleSchema" do
-      ret = Source.new(%{schema: SimpleSchema, source: "test"})
+      ret = Source.new(%{schema: SimpleSchema, source: "layout_simple"})
 
       assert %Source{
-               table: :test,
+               table: :layout_simple,
                attributes: [:id, :field, :inserted_at, :updated_at],
                default: {SimpleSchema, nil, nil, nil, nil},
                extra_key: nil
@@ -52,10 +85,10 @@ defmodule Ecto.Adapters.Mnesia.SourceTest do
     end
 
     test "CompKeySchema" do
-      ret = Source.new(%{schema: CompKeySchema, source: "test"})
+      ret = Source.new(%{schema: CompKeySchema, source: "layout_comp_key"})
 
       assert %Source{
-               table: :test,
+               table: :layout_comp_key,
                attributes: [:__key__, :key1, :key2, :field, :inserted_at, :updated_at],
                default: {CompKeySchema, {nil, nil}, nil, nil, nil, nil, nil},
                extra_key: %{key1: 0, key2: 1}
@@ -63,10 +96,10 @@ defmodule Ecto.Adapters.Mnesia.SourceTest do
     end
 
     test "KeysSourceSchema" do
-      ret = Source.new(%{schema: KeysSourceSchema, source: "test"})
+      ret = Source.new(%{schema: KeysSourceSchema, source: "layout_keys_source"})
 
       assert %Source{
-               table: :test,
+               table: :layout_keys_source,
                attributes: [
                  :__key__,
                  :source_key1,
@@ -83,8 +116,8 @@ defmodule Ecto.Adapters.Mnesia.SourceTest do
 
   describe ".uniques" do
     setup do
-      simple = Source.new(%{schema: SimpleSchema, source: "test"})
-      comp_key = Source.new(%{schema: CompKeySchema, source: "test"})
+      simple = Source.new(%{schema: SimpleSchema, source: "layout_simple"})
+      comp_key = Source.new(%{schema: CompKeySchema, source: "layout_comp_key"})
 
       [simple: simple, comp_key: comp_key]
     end

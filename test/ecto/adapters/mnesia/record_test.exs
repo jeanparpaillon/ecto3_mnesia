@@ -1,6 +1,7 @@
 defmodule Ecto.Adapters.Mnesia.RecordTest do
-  use ExUnit.Case, async: false
+  use Ecto.Adapters.Mnesia.RepoCase, async: false
 
+  alias Ecto.Adapters.Mnesia.Migrations
   alias Ecto.Adapters.Mnesia.Record
   alias Ecto.Adapters.Mnesia.Source
 
@@ -40,10 +41,42 @@ defmodule Ecto.Adapters.Mnesia.RecordTest do
     end
   end
 
+  # The tables as 0.3 made them from these schemas: their layout is read
+  # from Mnesia, their primary key from the schema.
+  setup_all do
+    :ok =
+      Migrations.create_as_0_3!(:layout_simple, SimpleSchema, [
+        :id,
+        :field,
+        :inserted_at,
+        :updated_at
+      ])
+
+    :ok =
+      Migrations.create_as_0_3!(:layout_comp_key, CompKeySchema, [
+        :__key__,
+        :key1,
+        :key2,
+        :field,
+        :inserted_at,
+        :updated_at
+      ])
+
+    :ok =
+      Migrations.create_as_0_3!(:layout_keys_source, KeysSourceSchema, [
+        :__key__,
+        :source_key1,
+        :key2,
+        :source_field,
+        :inserted_at,
+        :updated_at
+      ])
+  end
+
   describe ".new(tuple)" do
     setup do
-      simple = Source.new(%{schema: SimpleSchema, source: "test"})
-      comp_key = Source.new(%{schema: CompKeySchema, source: "test"})
+      simple = Source.new(%{schema: SimpleSchema, source: "layout_simple"})
+      comp_key = Source.new(%{schema: CompKeySchema, source: "layout_comp_key"})
       [simple: simple, comp_key: comp_key]
     end
 
@@ -60,9 +93,9 @@ defmodule Ecto.Adapters.Mnesia.RecordTest do
 
   describe ".new(struct)" do
     setup do
-      simple = Source.new(%{schema: SimpleSchema, source: "test"})
-      keys = Source.new(%{schema: CompKeySchema, source: "test"})
-      keys_source = Source.new(%{schema: KeysSourceSchema, source: "test"})
+      simple = Source.new(%{schema: SimpleSchema, source: "layout_simple"})
+      keys = Source.new(%{schema: CompKeySchema, source: "layout_comp_key"})
+      keys_source = Source.new(%{schema: KeysSourceSchema, source: "layout_keys_source"})
       [simple: simple, keys: keys, keys_source: keys_source]
     end
 
@@ -89,9 +122,9 @@ defmodule Ecto.Adapters.Mnesia.RecordTest do
 
   describe ".to_schema" do
     setup do
-      simple = Source.new(%{schema: SimpleSchema, source: "test"})
-      keys = Source.new(%{schema: CompKeySchema, source: "test"})
-      keys_source = Source.new(%{schema: KeysSourceSchema, source: "test"})
+      simple = Source.new(%{schema: SimpleSchema, source: "layout_simple"})
+      keys = Source.new(%{schema: CompKeySchema, source: "layout_comp_key"})
+      keys_source = Source.new(%{schema: KeysSourceSchema, source: "layout_keys_source"})
       [simple: simple, keys: keys, keys_source: keys_source]
     end
 

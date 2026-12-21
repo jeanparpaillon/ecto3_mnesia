@@ -1,18 +1,18 @@
 defmodule Ecto.Adapters.MnesiaAssociationsIntegrationTest do
   use Ecto.Adapters.Mnesia.RepoCase, async: false
 
-  alias Ecto.Adapters.Mnesia
+  alias Ecto.Adapters.Mnesia.Migrations
 
-  @has_many_table_name __MODULE__.HasMany
-  @belongs_to_table_name __MODULE__.BelongsTo
-  @many_to_many_a_table_name __MODULE__.ManyToManyA
-  @many_to_many_b_table_name __MODULE__.ManyToManyB
-  @join_table_name __MODULE__.JoinTable
+  @has_many_table_name :assoc_has_many
+  @belongs_to_table_name :assoc_belongs_to
+  @many_to_many_a_table_name :assoc_many_a
+  @many_to_many_b_table_name :assoc_many_b
+  @join_table_name :assoc_join
 
   defmodule BelongsToSchema do
     use Ecto.Schema
 
-    schema "#{Ecto.Adapters.MnesiaAssociationsIntegrationTest.BelongsTo}" do
+    schema "assoc_belongs_to" do
       field(:field, :string)
 
       belongs_to(:has_many, Ecto.Adapters.MnesiaAssociationsIntegrationTest.HasManySchema)
@@ -22,7 +22,7 @@ defmodule Ecto.Adapters.MnesiaAssociationsIntegrationTest do
   defmodule HasManySchema do
     use Ecto.Schema
 
-    schema "#{Ecto.Adapters.MnesiaAssociationsIntegrationTest.HasMany}" do
+    schema "assoc_has_many" do
       field(:field, :string)
 
       has_many(:belongs_tos, Ecto.Adapters.MnesiaAssociationsIntegrationTest.BelongsToSchema,
@@ -34,13 +34,13 @@ defmodule Ecto.Adapters.MnesiaAssociationsIntegrationTest do
   defmodule ManyToManySchemaA do
     use Ecto.Schema
 
-    schema "#{Ecto.Adapters.MnesiaAssociationsIntegrationTest.ManyToManyA}" do
+    schema "assoc_many_a" do
       field(:field, :string)
 
       many_to_many(
         :many_to_many_bs,
         Ecto.Adapters.MnesiaAssociationsIntegrationTest.ManyToManySchemaB,
-        join_through: "#{Ecto.Adapters.MnesiaAssociationsIntegrationTest.JoinTable}",
+        join_through: "assoc_join",
         join_keys: [{:a_id, :id}, {:b_id, :id}]
       )
     end
@@ -49,32 +49,55 @@ defmodule Ecto.Adapters.MnesiaAssociationsIntegrationTest do
   defmodule ManyToManySchemaB do
     use Ecto.Schema
 
-    schema "#{Ecto.Adapters.MnesiaAssociationsIntegrationTest.ManyToManyB}" do
+    schema "assoc_many_b" do
       field(:field, :string)
 
       many_to_many(
         :many_to_many_as,
         Ecto.Adapters.MnesiaAssociationsIntegrationTest.ManyToManySchemaA,
-        join_through: "#{Ecto.Adapters.MnesiaAssociationsIntegrationTest.JoinTable}"
+        join_through: "assoc_join"
       )
     end
   end
 
-  setup_all do
-    [BelongsToSchema, HasManySchema, ManyToManySchemaA, ManyToManySchemaB]
-    |> Enum.each(fn schema ->
-      :ok = Mnesia.Migration.sync_create_table(Repo, schema, ram_copies: [node()])
-    end)
+  defmodule CreateTables do
+    use Ecto.Migration
 
-    []
+    def change do
+      create table(:assoc_has_many, options: [ram_copies: [node()]]) do
+        add(:field, :string)
+      end
+
+      create table(:assoc_belongs_to, options: [ram_copies: [node()]]) do
+        add(:field, :string)
+        add(:has_many_id, references(:assoc_has_many))
+      end
+
+      create table(:assoc_many_a, options: [ram_copies: [node()]]) do
+        add(:field, :string)
+      end
+
+      create table(:assoc_many_b, options: [ram_copies: [node()]]) do
+        add(:field, :string)
+      end
+    end
+  end
+
+  setup_all do
+    Migrations.up!([CreateTables], [
+      :assoc_has_many,
+      :assoc_belongs_to,
+      :assoc_many_a,
+      :assoc_many_b
+    ])
   end
 
   test "preload has_many association" do
     :mnesia.transaction(fn ->
-      :mnesia.write(@has_many_table_name, {HasManySchema, 1, "has many"}, :write)
-      :mnesia.write(@has_many_table_name, {HasManySchema, 2, "has many"}, :write)
-      :mnesia.write(@belongs_to_table_name, {BelongsToSchema, 1, "belongs to", 1}, :write)
-      :mnesia.write(@belongs_to_table_name, {BelongsToSchema, 2, "belongs to", 1}, :write)
+      :mnesia.write(@has_many_table_name, {@has_many_table_name, 1, "has many"}, :write)
+      :mnesia.write(@has_many_table_name, {@has_many_table_name, 2, "has many"}, :write)
+      :mnesia.write(@belongs_to_table_name, {@belongs_to_table_name, 1, "belongs to", 1}, :write)
+      :mnesia.write(@belongs_to_table_name, {@belongs_to_table_name, 2, "belongs to", 1}, :write)
     end)
 
     case Repo.get(HasManySchema, 1) |> Repo.preload(:belongs_tos) do
@@ -88,10 +111,10 @@ defmodule Ecto.Adapters.MnesiaAssociationsIntegrationTest do
 
   test "preload belongs_to association" do
     :mnesia.transaction(fn ->
-      :mnesia.write(@has_many_table_name, {HasManySchema, 1, "has many"}, :write)
-      :mnesia.write(@has_many_table_name, {HasManySchema, 2, "has many"}, :write)
-      :mnesia.write(@belongs_to_table_name, {BelongsToSchema, 1, "belongs to", 1}, :write)
-      :mnesia.write(@belongs_to_table_name, {BelongsToSchema, 2, "belongs to", 1}, :write)
+      :mnesia.write(@has_many_table_name, {@has_many_table_name, 1, "has many"}, :write)
+      :mnesia.write(@has_many_table_name, {@has_many_table_name, 2, "has many"}, :write)
+      :mnesia.write(@belongs_to_table_name, {@belongs_to_table_name, 1, "belongs to", 1}, :write)
+      :mnesia.write(@belongs_to_table_name, {@belongs_to_table_name, 2, "belongs to", 1}, :write)
     end)
 
     case Repo.get(BelongsToSchema, 1) |> Repo.preload(:has_many) do
@@ -107,10 +130,30 @@ defmodule Ecto.Adapters.MnesiaAssociationsIntegrationTest do
   # NOTE this adapter do not support many to many relationships
   test "preload many_to_many association" do
     :mnesia.transaction(fn ->
-      :mnesia.write(@many_to_many_a_table_name, {ManyToManySchemaA, 1, "many to many A"}, :write)
-      :mnesia.write(@many_to_many_a_table_name, {ManyToManySchemaA, 2, "many to many A"}, :write)
-      :mnesia.write(@many_to_many_b_table_name, {ManyToManySchemaB, 1, "many to many B"}, :write)
-      :mnesia.write(@many_to_many_b_table_name, {ManyToManySchemaB, 2, "many to many B"}, :write)
+      :mnesia.write(
+        @many_to_many_a_table_name,
+        {@many_to_many_a_table_name, 1, "many to many A"},
+        :write
+      )
+
+      :mnesia.write(
+        @many_to_many_a_table_name,
+        {@many_to_many_a_table_name, 2, "many to many A"},
+        :write
+      )
+
+      :mnesia.write(
+        @many_to_many_b_table_name,
+        {@many_to_many_b_table_name, 1, "many to many B"},
+        :write
+      )
+
+      :mnesia.write(
+        @many_to_many_b_table_name,
+        {@many_to_many_b_table_name, 2, "many to many B"},
+        :write
+      )
+
       :mnesia.write(@join_table_name, {@join_table_name, 1, 1}, :write)
       :mnesia.write(@join_table_name, {@join_table_name, 1, 2}, :write)
       :mnesia.write(@join_table_name, {@join_table_name, 2, 1}, :write)

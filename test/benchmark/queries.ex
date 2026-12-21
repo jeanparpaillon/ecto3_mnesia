@@ -24,10 +24,28 @@ defmodule Ecto.Adapters.Mnesia.Benchmark.Queries do
   @non_indexed_field 5
   @updated_at 7
 
-  @source Source.new(%{source: "test_table", schema: Schema})
-  @child_source Source.new(%{source: "child_table", schema: Child})
-
   def span, do: @span
+
+  @doc """
+  Keeps the source of each table, which the references read to turn records
+  into structs, once Benchmark.setup!/2 has created the tables: a source is
+  read from its table.
+  """
+  @spec put_sources!() :: :ok
+  def put_sources! do
+    :persistent_term.put(
+      {__MODULE__, :source},
+      Source.new(%{source: "test_table", schema: Schema})
+    )
+
+    :persistent_term.put(
+      {__MODULE__, :child_source},
+      Source.new(%{source: "child_table", schema: Child})
+    )
+  end
+
+  defp source, do: :persistent_term.get({__MODULE__, :source})
+  defp child_source, do: :persistent_term.get({__MODULE__, :child_source})
 
   ## By key
 
@@ -81,7 +99,7 @@ defmodule Ecto.Adapters.Mnesia.Benchmark.Queries do
     transaction(fn ->
       Enum.flat_map(span(x), &:mnesia.index_read(:test_table, &1, :indexed_int_field))
     end)
-    |> Enum.map(&Record.to_schema(&1, @source))
+    |> Enum.map(&Record.to_schema(&1, source()))
     |> span!(x)
   end
 
@@ -104,7 +122,7 @@ defmodule Ecto.Adapters.Mnesia.Benchmark.Queries do
     transaction(fn -> :mnesia.select(:test_table, spec) end)
     |> Enum.sort_by(&elem(&1, @non_indexed_int_field))
     |> Enum.take(@span)
-    |> Enum.map(&Record.to_schema(&1, @source))
+    |> Enum.map(&Record.to_schema(&1, source()))
     |> span!(x)
   end
 
@@ -125,7 +143,7 @@ defmodule Ecto.Adapters.Mnesia.Benchmark.Queries do
   def qlc_join(x) do
     transaction(fn -> :qlc_queries.join(x) end)
     |> Enum.map(fn {p, c} ->
-      {Record.to_schema(p, @source), Record.to_schema(c, @child_source)}
+      {Record.to_schema(p, source()), Record.to_schema(c, child_source())}
     end)
     |> join!(x)
   end
@@ -207,7 +225,9 @@ defmodule Ecto.Adapters.Mnesia.Benchmark.Queries do
 
   defp loaded(x), do: Ecto.put_meta(%Schema{id: x}, state: :loaded)
 
-  defp one!([record], x) when is_tuple(record), do: record |> Record.to_schema(@source) |> one!(x)
+  defp one!([record], x) when is_tuple(record),
+    do: record |> Record.to_schema(source()) |> one!(x)
+
   defp one!(%Schema{id: x, indexed_field: "field-" <> _} = item, x), do: item
   defp one!(other, _x), do: wrong!(other)
 

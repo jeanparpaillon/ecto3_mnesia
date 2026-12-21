@@ -179,34 +179,6 @@ config :blog, Blog.Repo,
 The repository starts once every table of Mnesia is loaded, within its
 `:timeout`.
 
-### The old API
-
-`Ecto.Adapters.Mnesia.Migration.create_table/2` create mnesia table from an Ecto
-schema module and mnesia specific options. Options like `attributes`, `type` or
-`index` are inferred from schema.
-
-### Record name
-
-mnesia tables can have record name different from table name. By default, the
-adapter use schema name (module name) as record name. For compatibility with
-existing applications, one can customize record name per schema, by implementing
-`__record_name__/0` function in the schema module.
-
-```
-defmodule MyApp.Schema do
-  ...
-  schema "table_name" do
-    field :field, :string
-
-    timestamps()
-  end
-
-  ...
-
-  def __record_name__, do: :schema
-end
-```
-
 ## Known issues
 
 - Delete queries using a select must include primary key (https://gitlab.com/patatoid/ecto3_mnesia/-/issues/9)
@@ -220,6 +192,33 @@ end
 ## Migrate to 0.3
 
 You can follow [these steps](guides/migrate_to_03.md) to migrate from 0.2 to 0.3 version as it provides some breaking changes.
+
+## From the old API
+
+`mix mnesia.migrate`, `Ecto.Adapters.Mnesia.Migration.create_table/2` and
+`__record_name__/0` are gone: migrations create every table. An application
+that created its tables with them writes a migration per table, with
+`create_if_not_exists`, which leaves a table that exists as it is, its
+records included:
+
+```elixir
+defmodule MyApp.Repo.Migrations.CreatePosts do
+  use Ecto.Migration
+
+  def change do
+    create_if_not_exists table(:posts) do
+      add :title, :string
+    end
+  end
+end
+```
+
+Such a table keeps working as it was made: its record name (the schema's
+module, or what `__record_name__/0` gave) and its attributes are read from
+Mnesia, its primary key from the schema. The foreign keys that the old API
+stored are converted when the repository starts, and checked as those of
+`references/2`. A table that does not exist raises
+`Ecto.Adapters.Mnesia.Error` with `{:no_exists, table}`.
 
 ## Tests
 You can run the tests as any mix package running

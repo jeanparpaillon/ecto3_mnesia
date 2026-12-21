@@ -1,20 +1,20 @@
 defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
   use Ecto.Adapters.Mnesia.RepoCase, async: false
 
-  alias Ecto.Adapters.Mnesia
+  alias Ecto.Adapters.Mnesia.Migrations
 
-  @table_name __MODULE__.Table
-  @alt_record_table_name __MODULE__.AltRecordTable
+  @table_name :schema_rows
+  @alt_record_table_name :schema_alt_records
   @alt_record_name :alt_record
-  @array_table_name __MODULE__.ArrayTable
-  @binary_id_table_name __MODULE__.BinaryIdTable
-  @without_primary_key_table_name __MODULE__.WithoutPrimaryKeyTable
-  @multiple_primary_key_table_name __MODULE__.MultiplePrimaryKeyTable
+  @array_table_name :schema_arrays
+  @binary_id_table_name :schema_binary_ids
+  @without_primary_key_table_name :schema_without_primary_key
+  @multiple_primary_key_table_name :schema_multiple_primary_key
 
   defmodule TestSchema do
     use Ecto.Schema
 
-    schema "#{Ecto.Adapters.Mnesia.SchemaIntegrationTest.Table}" do
+    schema "schema_rows" do
       field(:field, :string)
 
       timestamps()
@@ -29,7 +29,7 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
   defmodule TestSchemaAltRecord do
     use Ecto.Schema
 
-    schema "#{Ecto.Adapters.Mnesia.SchemaIntegrationTest.AltRecordTable}" do
+    schema "schema_alt_records" do
       field(:field, :string)
     end
 
@@ -37,14 +37,12 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
       struct
       |> Ecto.Changeset.cast(params, [:field])
     end
-
-    def __record_name__, do: :alt_record
   end
 
   defmodule ArrayTestSchema do
     use Ecto.Schema
 
-    schema "#{Ecto.Adapters.Mnesia.SchemaIntegrationTest.ArrayTable}" do
+    schema "schema_arrays" do
       field(:field, {:array, :string})
 
       timestamps()
@@ -60,7 +58,7 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
     use Ecto.Schema
 
     @primary_key {:id, :binary_id, autogenerate: true}
-    schema "#{Ecto.Adapters.Mnesia.SchemaIntegrationTest.BinaryIdTable}" do
+    schema "schema_binary_ids" do
       field(:field, :string)
 
       timestamps()
@@ -76,7 +74,7 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
     use Ecto.Schema
 
     @primary_key false
-    schema "#{Ecto.Adapters.Mnesia.SchemaIntegrationTest.WithoutPrimaryKeyTable}" do
+    schema "schema_without_primary_key" do
       field(:field, :string)
 
       timestamps()
@@ -92,7 +90,7 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
     use Ecto.Schema
 
     @primary_key false
-    schema "#{Ecto.Adapters.Mnesia.SchemaIntegrationTest.MultiplePrimaryKeyTable}" do
+    schema "schema_multiple_primary_key" do
       field(:key1, :id, primary_key: true)
       field(:key2, :id, primary_key: true)
       field(:field, :string)
@@ -106,22 +104,74 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
     end
   end
 
+  defmodule CreateTables do
+    use Ecto.Migration
+
+    def change do
+      create table(:schema_rows, options: [ram_copies: [node()]]) do
+        add(:field, :string)
+
+        timestamps()
+      end
+
+      create table(:schema_arrays, options: [ram_copies: [node()]]) do
+        add(:field, {:array, :string})
+
+        timestamps()
+      end
+
+      create table(:schema_binary_ids, primary_key: false, options: [ram_copies: [node()]]) do
+        add(:id, :binary_id, primary_key: true)
+        add(:field, :string)
+
+        timestamps()
+      end
+
+      # The schema has no primary key: the table is keyed by its field.
+      create table(:schema_without_primary_key,
+               primary_key: false,
+               options: [ram_copies: [node()]]
+             ) do
+        add(:field, :string, primary_key: true)
+
+        timestamps()
+      end
+
+      create table(:schema_multiple_primary_key,
+               primary_key: false,
+               options: [ram_copies: [node()]]
+             ) do
+        add(:key1, :id, primary_key: true)
+        add(:key2, :id, primary_key: true)
+        add(:field, :string)
+
+        timestamps()
+      end
+    end
+  end
+
   setup_all do
-    [
-      TestSchema,
-      TestSchemaAltRecord,
-      ArrayTestSchema,
-      BinaryIdTestSchema,
-      WithoutPrimaryKeyTestSchema,
-      MultiplePrimaryKeyTestSchema
-    ]
-    |> Enum.each(fn schema ->
-      :ok =
-        Mnesia.Migration.sync_create_table(Repo, schema,
-          ram_copies: [node()],
-          type: :ordered_set
-        )
-    end)
+    :ok =
+      Migrations.up!([CreateTables], [
+        @table_name,
+        @alt_record_table_name,
+        @array_table_name,
+        @binary_id_table_name,
+        @without_primary_key_table_name,
+        @multiple_primary_key_table_name
+      ])
+
+    # As 0.3 made a table: its records named otherwise than the table, which
+    # a migration never does. Such a table keeps working.
+    {:atomic, :ok} =
+      :mnesia.create_table(@alt_record_table_name,
+        attributes: [:id, :field],
+        record_name: @alt_record_name,
+        ram_copies: [node()],
+        type: :ordered_set
+      )
+
+    :ok
   end
 
   describe "Ecto.Adapters.Schema#insert" do
@@ -135,7 +185,7 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
               :mnesia.read(@table_name, id)
             end)
 
-          {TestSchema, ^id, field, _, _} = result
+          {@table_name, ^id, field, _, _} = result
           assert field == "field"
 
         _ ->
@@ -171,7 +221,7 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
       :mnesia.transaction(fn ->
         :mnesia.write(
           @table_name,
-          {TestSchema, id, "field", NaiveDateTime.utc_now(), NaiveDateTime.utc_now()},
+          {@table_name, id, "field", NaiveDateTime.utc_now(), NaiveDateTime.utc_now()},
           :write
         )
       end)
@@ -185,7 +235,7 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
               :mnesia.read(@table_name, id)
             end)
 
-          {TestSchema, ^id, field, _, _} = result
+          {@table_name, ^id, field, _, _} = result
           assert field == "field"
 
         _ ->
@@ -201,7 +251,7 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
       :mnesia.transaction(fn ->
         :mnesia.write(
           @table_name,
-          {TestSchema, id, "field", 1, 1},
+          {@table_name, id, "field", 1, 1},
           :write
         )
       end)
@@ -219,7 +269,7 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
       :mnesia.transaction(fn ->
         :mnesia.write(
           @table_name,
-          {TestSchema, id, "field", 1, 1},
+          {@table_name, id, "field", 1, 1},
           :write
         )
       end)
@@ -303,7 +353,7 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
               :mnesia.read(@table_name, id)
             end)
 
-          {TestSchema, ^id, field, _, _} = result
+          {@table_name, ^id, field, _, _} = result
           assert field == "field"
 
         _ ->
@@ -322,7 +372,7 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
 
       for i <- [1, 2] do
         ret = :mnesia.dirty_read(@multiple_primary_key_table_name, {1, i})
-        assert [{MultiplePrimaryKeyTestSchema, {1, ^i}, 1, ^i, _, _, _}] = ret
+        assert [{@multiple_primary_key_table_name, {1, ^i}, 1, ^i, _, _, _}] = ret
       end
 
       :mnesia.clear_table(@multiple_primary_key_table_name)
@@ -346,8 +396,8 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
         end)
 
       assert Enum.all?(results, fn
-               {TestSchema, _, "field 1", _, _} -> true
-               {TestSchema, _, "field 2", _, _} -> true
+               {@table_name, _, "field 1", _, _} -> true
+               {@table_name, _, "field 2", _, _} -> true
                _ -> false
              end)
 
@@ -396,8 +446,8 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
         end)
 
       assert Enum.all?(results, fn
-               [{TestSchema, _, "field 1", _, _}] -> true
-               [{TestSchema, _, "field 2", _, _}] -> true
+               [{@table_name, _, "field 1", _, _}] -> true
+               [{@table_name, _, "field 2", _, _}] -> true
                _ -> false
              end)
 
@@ -455,7 +505,7 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
     setup do
       {:atomic, _} =
         :mnesia.transaction(fn ->
-          :mnesia.write(@table_name, {TestSchema, 1, "field", nil, nil}, :write)
+          :mnesia.write(@table_name, {@table_name, 1, "field", nil, nil}, :write)
         end)
 
       record = Repo.get(TestSchema, 1)
@@ -471,7 +521,7 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
       assert {:ok, %TestSchema{id: ^id, field: "field updated"}} = ret
 
       ret = :mnesia.transaction(fn -> :mnesia.read(@table_name, id) end)
-      assert {:atomic, [{TestSchema, ^id, "field updated", _, _}]} = ret
+      assert {:atomic, [{@table_name, ^id, "field updated", _, _}]} = ret
 
       :mnesia.clear_table(@table_name)
     end
@@ -479,7 +529,7 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
     test "Repo#update valid record with array field and [on_conflict: :replace_all]" do
       {:atomic, _} =
         :mnesia.transaction(fn ->
-          :mnesia.write(@array_table_name, {ArrayTestSchema, 1, ["a", "b"], nil, nil}, :write)
+          :mnesia.write(@array_table_name, {@array_table_name, 1, ["a", "b"], nil, nil}, :write)
         end)
 
       record = Repo.get(ArrayTestSchema, 1)
@@ -493,7 +543,7 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
           case :mnesia.transaction(fn ->
                  :mnesia.read(@array_table_name, id)
                end) do
-            {:atomic, [{ArrayTestSchema, ^id, ^update, _, _}]} -> assert true
+            {:atomic, [{@array_table_name, ^id, ^update, _, _}]} -> assert true
             e -> assert false == e
           end
 
@@ -553,7 +603,7 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
     setup do
       {:atomic, _} =
         :mnesia.transaction(fn ->
-          :mnesia.write(@table_name, {TestSchema, 1, "field", nil, nil}, :write)
+          :mnesia.write(@table_name, {@table_name, 1, "field", nil, nil}, :write)
         end)
 
       record = Repo.get(TestSchema, 1)

@@ -25,9 +25,8 @@ defmodule Ecto.Adapters.Mnesia.Source do
   from Mnesia, and the schema, when there is one, maps its fields to those
   attributes by name.
 
-  A table that does not exist yet takes its layout from the schema: the old
-  API creates tables from it. Without a schema, it raises
-  `Ecto.Adapters.Mnesia.Error`.
+  A table that does not exist raises `Ecto.Adapters.Mnesia.Error` with
+  `{:no_exists, table}`: a migration creates it.
   """
   def new({table, schema, _prefix}) do
     new(%{source: table, schema: schema})
@@ -135,15 +134,6 @@ defmodule Ecto.Adapters.Mnesia.Source do
         check_fields(schema, table, attributes)
         {record_name, attributes, primary_key(properties, schema, attributes)}
 
-      :error when schema != nil ->
-        attributes = schema_sources(schema)
-        primary_key = schema_primary_key(schema)
-
-        case primary_key do
-          [_, _ | _] -> {record_name(schema), [:__key__ | attributes], primary_key}
-          _ -> {record_name(schema), attributes, primary_key}
-        end
-
       :error ->
         raise Ecto.Adapters.Mnesia.Error, reason: {:no_exists, table}
     end
@@ -197,14 +187,6 @@ defmodule Ecto.Adapters.Mnesia.Source do
 
   defp schema_primary_key(schema) do
     schema.__schema__(:primary_key) |> Enum.map(&schema.__schema__(:field_source, &1))
-  end
-
-  defp record_name(schema) do
-    if function_exported?(schema, :__record_name__, 0) do
-      schema.__record_name__()
-    else
-      schema
-    end
   end
 
   defp build_extra_key(%{primary_key: [_, _ | _] = keys, attributes: [:__key__ | _]} = source) do

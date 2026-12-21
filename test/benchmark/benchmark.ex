@@ -142,6 +142,7 @@ defmodule Ecto.Adapters.Mnesia.Benchmark do
       index: [:parent_id]
     )
 
+    :ok = Queries.put_sources!()
     provision(rows)
   end
 

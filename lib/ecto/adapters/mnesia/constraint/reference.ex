@@ -1,8 +1,8 @@
 defmodule Ecto.Adapters.Mnesia.Constraint.Reference do
   @moduledoc false
-  # A foreign key made by references/2 in a migration. It names tables and
-  # columns, where Constraint.ForeignKey, made from a schema by the old API,
-  # holds the %Source{} of both ends: the sources are built when it is
+  # A foreign key made by references/2 in a migration, or converted from one
+  # that 0.3 stored (Connection). It names tables and columns, where 0.3's
+  # held the %Source{} of both ends: the sources are built when it is
   # checked, so a change of a table's layout cannot leave them stale.
   #
   # Persisted in mnesia_constraints: fields are added, never renamed or

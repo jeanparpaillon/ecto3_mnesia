@@ -3,10 +3,10 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
 
   import Ecto.Query, only: [from: 2]
 
-  alias Ecto.Adapters.Mnesia
+  alias Ecto.Adapters.Mnesia.Migrations
 
-  @table_name __MODULE__.Table
-  @table_name2 __MODULE__.Table2
+  @table_name :queryable_rows
+  @table_name2 :queryable_charlists
 
   defmodule TestType.Charlist do
     use Ecto.Type
@@ -23,32 +23,35 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
   defmodule TestSchema do
     use Ecto.Schema
 
-    schema "#{Ecto.Adapters.MnesiaQueryableIntegrationTest.Table}" do
+    schema "queryable_rows" do
       field(:field, :string)
     end
-
-    def __record_name__, do: TestSchema
   end
 
   defmodule TestSchema2 do
     use Ecto.Schema
 
-    schema "#{Ecto.Adapters.MnesiaQueryableIntegrationTest.Table2}" do
+    schema "queryable_charlists" do
       field(:field, TestType.Charlist)
     end
+  end
 
-    def __record_name__, do: TestSchema2
+  defmodule CreateTables do
+    use Ecto.Migration
+
+    def change do
+      create table(:queryable_rows, options: [ram_copies: [node()]]) do
+        add(:field, :string)
+      end
+
+      create table(:queryable_charlists, options: [ram_copies: [node()]]) do
+        add(:field, :string)
+      end
+    end
   end
 
   setup_all do
-    [TestSchema, TestSchema2]
-    |> Enum.each(fn schema ->
-      :ok =
-        Mnesia.Migration.sync_create_table(Repo, schema,
-          ram_copies: [node()],
-          type: :ordered_set
-        )
-    end)
+    Migrations.up!([CreateTables], [@table_name, @table_name2])
   end
 
   describe "Ecto.Adapter.Queryable#execute" do
@@ -67,7 +70,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -99,7 +102,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -118,7 +121,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -137,7 +140,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -155,7 +158,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
           Stream.iterate(0, &(&1 + 1))
           |> Enum.take(10_000)
           |> Enum.map(fn id ->
-            :mnesia.write(@table_name, {TestSchema, id, "field #{id}"}, :write)
+            :mnesia.write(@table_name, {@table_name, id, "field #{id}"}, :write)
           end)
         end)
 
@@ -175,7 +178,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
           Stream.iterate(0, &(&1 + 1))
           |> Enum.take(10_000)
           |> Enum.map(fn id ->
-            :mnesia.write(@table_name2, {TestSchema2, id, ~c"field #{id}"}, :write)
+            :mnesia.write(@table_name2, {@table_name2, id, ~c"field #{id}"}, :write)
           end)
         end)
 
@@ -195,7 +198,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -219,7 +222,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -244,7 +247,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -275,7 +278,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -301,7 +304,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -325,7 +328,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -353,7 +356,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -381,7 +384,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -406,7 +409,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(1..3, fn id ->
-            :mnesia.write(@table_name, {TestSchema, id, "field #{id}"}, :write)
+            :mnesia.write(@table_name, {@table_name, id, "field #{id}"}, :write)
           end)
         end)
 
@@ -439,7 +442,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -462,7 +465,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -487,7 +490,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
     # and updated nothing. The `in` binds its own in reverse.
     test "#update_all with parameters in the where and in the set" do
       for id <- 1..4 do
-        :ok = :mnesia.dirty_write(@table_name, {TestSchema, id, "field #{id}"})
+        :ok = :mnesia.dirty_write(@table_name, {@table_name, id, "field #{id}"})
       end
 
       field = "field 2"
@@ -520,7 +523,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -540,7 +543,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -564,7 +567,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -588,7 +591,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -612,7 +615,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -632,7 +635,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -652,7 +655,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -674,7 +677,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -693,7 +696,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -713,7 +716,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -733,7 +736,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _result} =
         :mnesia.transaction(fn ->
           Enum.map(records, fn %{id: id, field: field} ->
-            :mnesia.write(@table_name, {TestSchema, id, field}, :write)
+            :mnesia.write(@table_name, {@table_name, id, field}, :write)
           end)
         end)
 
@@ -752,7 +755,7 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       {:atomic, _} =
         :mnesia.transaction(fn ->
           for id <- 1..@rows do
-            :ok = :mnesia.write(@table_name, {TestSchema, id, "field #{id}"}, :write)
+            :ok = :mnesia.write(@table_name, {@table_name, id, "field #{id}"}, :write)
           end
         end)
 
@@ -776,7 +779,10 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
     test "Repo.update_all/2 updates every row" do
       assert {@rows, _} = Repo.update_all(TestSchema, set: [field: "updated"])
 
-      assert Enum.map(:mnesia.dirty_match_object(@table_name, {TestSchema, :_, :_}), &elem(&1, 2)) ==
+      assert Enum.map(
+               :mnesia.dirty_match_object(@table_name, {@table_name, :_, :_}),
+               &elem(&1, 2)
+             ) ==
                List.duplicate("updated", @rows)
     end
 

@@ -4,11 +4,12 @@ defmodule Ecto.Adapters.MnesiaErrorIntegrationTest do
   import Ecto.Query
 
   alias Ecto.Adapters.Mnesia
+  alias Ecto.Adapters.Mnesia.Migrations
 
   defmodule TestSchema do
     use Ecto.Schema
 
-    schema "#{Ecto.Adapters.MnesiaErrorIntegrationTest.Table}" do
+    schema "error_rows" do
       field(:field, :string)
     end
 
@@ -23,18 +24,26 @@ defmodule Ecto.Adapters.MnesiaErrorIntegrationTest do
   defmodule MissingSchema do
     use Ecto.Schema
 
-    schema "#{Ecto.Adapters.MnesiaErrorIntegrationTest.Missing}" do
+    schema "error_missing" do
       field(:field, :string)
     end
   end
 
-  @table Ecto.Adapters.MnesiaErrorIntegrationTest.Table
-  @missing Ecto.Adapters.MnesiaErrorIntegrationTest.Missing
+  @table :error_rows
+  @missing :error_missing
+
+  defmodule CreateTable do
+    use Ecto.Migration
+
+    def change do
+      create table(:error_rows, options: [ram_copies: [node()]]) do
+        add(:field, :string)
+      end
+    end
+  end
 
   setup_all do
-    :ok = Mnesia.Migration.drop_table(Repo, TestSchema)
-    :ok = Mnesia.Migration.sync_create_table(Repo, TestSchema, ram_copies: [node()])
-    :ok
+    Migrations.up!([CreateTable], [@table])
   end
 
   setup do

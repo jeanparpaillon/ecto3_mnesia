@@ -5,6 +5,9 @@ In order to migrate from O.2 to 0.3, you can run this following script, it will 
 - creates `:mnesia_constraints` table
 - renames `:id_seq` table to `:mnesia_id_seq`
 
+The tables themselves are no longer created with `mix mnesia.migrate`, which
+is gone: see "From the old API" in the README.
+
 ```elixir
 defmodule Burellixyz.Ecto3MnesiaFrom022To030 do
   @naive_datetime_attributes [:inserted_at, :updated_at]

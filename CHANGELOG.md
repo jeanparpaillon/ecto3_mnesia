@@ -74,6 +74,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run found no version recorded
 * `examples/blog`, an application that creates its storage, migrates, runs
   and rolls back, in CI; the README's section on migrations quotes it
+* The old API is gone: `mix mnesia.migrate`, `Ecto.Adapters.Mnesia.Migration`,
+  `Ecto.Adapters.Mnesia.Migrator` and `__record_name__/0`. Migrations create
+  every table; an application of the old API writes one per table with
+  `create_if_not_exists`, which leaves its table and records as they are.
+  Tables made by 0.3 or by the old API keep working
+* The foreign keys that 0.3 and the old API stored are converted when the
+  repository starts, and checked as those of `references/2`
+* A query or a write on a table that does not exist raises
+  `Ecto.Adapters.Mnesia.Error` with `{:no_exists, table}`
 * Fix: starting a repository no longer restarts Mnesia when its directory is
   configured as a relative path
 * Fix: `Repo.update_all/3` with a parameter in its `where` updates the rows

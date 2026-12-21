@@ -1,14 +1,14 @@
 defmodule Ecto.Adapters.Mnesia.ConstraintTest do
   use Ecto.Adapters.Mnesia.RepoCase, async: false
 
-  alias Ecto.Adapters.Mnesia
+  alias Ecto.Adapters.Mnesia.Migrations
 
   defmodule ParentSchema do
     use Ecto.Schema
 
     import Ecto.Changeset
 
-    schema "#{Ecto.Adapters.Mnesia.ConstraintTest.ParentSchema}" do
+    schema "constraint_parents" do
       field(:field, :string)
     end
 
@@ -22,7 +22,7 @@ defmodule Ecto.Adapters.Mnesia.ConstraintTest do
 
     import Ecto.Changeset
 
-    schema "#{Ecto.Adapters.Mnesia.ConstraintTest.ChildSchema}" do
+    schema "constraint_children" do
       field(:field, :string)
       belongs_to(:parent, Ecto.Adapters.Mnesia.ConstraintTest.ParentSchema)
     end
@@ -35,12 +35,23 @@ defmodule Ecto.Adapters.Mnesia.ConstraintTest do
     end
   end
 
-  setup_all do
-    :ok = Mnesia.Migration.sync_create_table(Repo, ParentSchema)
-    :ok = Mnesia.Migration.sync_create_table(Repo, ChildSchema)
-    :ok = Mnesia.Migration.references(ChildSchema, :parent)
+  defmodule CreateTables do
+    use Ecto.Migration
 
-    :ok
+    def change do
+      create table(:constraint_parents) do
+        add(:field, :string)
+      end
+
+      create table(:constraint_children) do
+        add(:field, :string)
+        add(:parent_id, references(:constraint_parents))
+      end
+    end
+  end
+
+  setup_all do
+    Migrations.up!([CreateTables], [:constraint_parents, :constraint_children])
   end
 
   test "insert - valid foreign key" do

@@ -3,17 +3,18 @@ defmodule Ecto.Adapters.Mnesia.UpsertTest do
 
   require Record
 
-  Record.defrecord(:rec, [:id, :field1, :field2, :field3, :inserted_at, :updated_at])
+  # A record of a table made by a migration is named after the table.
+  Record.defrecord(:rec, :upsert_rows, [:id, :field1, :field2, :field3, :inserted_at, :updated_at])
 
-  alias Ecto.Adapters.Mnesia
+  alias Ecto.Adapters.Mnesia.Migrations
   alias Ecto.Adapters.Mnesia.Type
 
-  @table_name __MODULE__.Table
+  @table_name :upsert_rows
 
   defmodule TestSchema do
     use Ecto.Schema
 
-    schema "#{Ecto.Adapters.Mnesia.UpsertTest.Table}" do
+    schema "upsert_rows" do
       field(:field1, :string)
       field(:field2, :string)
       field(:field3, :string)
@@ -25,18 +26,24 @@ defmodule Ecto.Adapters.Mnesia.UpsertTest do
       struct
       |> Ecto.Changeset.cast(params, [:field1, :field2, :field3])
     end
+  end
 
-    def __record_name__, do: :rec
+  defmodule CreateTable do
+    use Ecto.Migration
+
+    def change do
+      create table(:upsert_rows, options: [ram_copies: [node()]]) do
+        add(:field1, :string)
+        add(:field2, :string)
+        add(:field3, :string)
+
+        timestamps()
+      end
+    end
   end
 
   setup_all do
-    :ok =
-      Mnesia.Migration.sync_create_table(Repo, TestSchema,
-        ram_copies: [node()],
-        type: :ordered_set
-      )
-
-    []
+    Migrations.up!([CreateTable], [@table_name])
   end
 
   test "on_conflict: :raise" do

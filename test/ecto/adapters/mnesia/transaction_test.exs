@@ -1,14 +1,14 @@
 defmodule Ecto.Adapters.MnesiaTransactionIntegrationTest do
   use Ecto.Adapters.Mnesia.RepoCase, async: false
 
-  alias Ecto.Adapters.Mnesia
+  alias Ecto.Adapters.Mnesia.Migrations
   alias Ecto.Changeset
   alias Ecto.Multi
 
   defmodule TestSchema do
     use Ecto.Schema
 
-    schema "#{Ecto.Adapters.MnesiaTransactionIntegrationTest.Table}" do
+    schema "transaction_rows" do
       field(:field, :string)
     end
 
@@ -19,16 +19,18 @@ defmodule Ecto.Adapters.MnesiaTransactionIntegrationTest do
     end
   end
 
+  defmodule CreateTable do
+    use Ecto.Migration
+
+    def change do
+      create table(:transaction_rows, options: [ram_copies: [node()]]) do
+        add(:field, :string)
+      end
+    end
+  end
+
   setup_all do
-    :ok = Mnesia.Migration.drop_table(Repo, TestSchema)
-
-    :ok =
-      Mnesia.Migration.sync_create_table(Repo, TestSchema,
-        ram_copies: [node()],
-        type: :ordered_set
-      )
-
-    :ok
+    Migrations.up!([CreateTable], [:transaction_rows])
   end
 
   describe "Ecto.Adapter.Transaction" do

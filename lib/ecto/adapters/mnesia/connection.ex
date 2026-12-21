@@ -3,18 +3,18 @@ defmodule Ecto.Adapters.Mnesia.Connection do
   use GenServer
 
   alias Ecto.Adapters.Mnesia.Config
-  alias Ecto.Adapters.Mnesia.Storage
+  alias Ecto.Adapters.Mnesia.Constraint.Reference
 
   @id_seq_table_name :mnesia_id_seq
-  @checkout_tid Module.concat([__MODULE__, "Checkout"])
+  @constraints :mnesia_constraints
+
+  # The struct of a foreign key of 0.3 and of the old API, which this
+  # application no longer has: its rows are matched as maps.
+  @foreign_key Ecto.Adapters.Mnesia.Constraint.ForeignKey
 
   defmodule State do
     @moduledoc false
-    defstruct storage_ref: nil,
-              storage_up: false,
-              config: nil,
-              checkout: nil,
-              tables: []
+    defstruct config: nil
   end
 
   def start_link(config) do
@@ -27,29 +27,23 @@ defmodule Ecto.Adapters.Mnesia.Connection do
     end
   end
 
-  def add_waited_schemas(schemas),
-    do: GenServer.cast(__MODULE__, {:wait_for, schemas})
-
-  def checkout(%{timeout: timeout}),
-    do: GenServer.call(__MODULE__, :checkout, timeout)
-
   @impl GenServer
   def init(config) do
     config = Config.ensure_mnesia_config(config)
-    checkout = :ets.new(@checkout_tid, [:bag])
 
     # So that terminate/2 runs when the repository is stopped.
     Process.flag(:trap_exit, true)
 
     # Every table, not only the adapter's own: a table on disc is loaded
-    # after Mnesia starts, and a query, which checks nothing out, would read
-    # it before then and abort with no_exists. The repository starts once
-    # they are all loaded, or fails to.
+    # after Mnesia starts, and a query would read it before then and abort
+    # with no_exists. The repository starts once they are all loaded, or
+    # fails to.
     tables = :mnesia.system_info(:tables) -- [:schema]
 
     case :mnesia.wait_for_tables(tables, config.timeout) do
       :ok ->
-        {:ok, %State{config: config, checkout: checkout, storage_up: true}}
+        :ok = convert_foreign_keys(tables)
+        {:ok, %State{config: config}}
 
       {:timeout, not_loaded} ->
         {:stop, {:tables_not_loaded, not_loaded, config.timeout}}
@@ -57,44 +51,6 @@ defmodule Ecto.Adapters.Mnesia.Connection do
       {:error, reason} ->
         {:stop, reason}
     end
-  end
-
-  @impl GenServer
-  def handle_call(:checkout, _from, %State{storage_up: true} = s) do
-    {:reply, :ok, s}
-  end
-
-  def handle_call(:checkout, from, %State{checkout: checkout} = s) do
-    :ets.insert(checkout, {:checkout, from})
-    {:noreply, s}
-  end
-
-  @impl GenServer
-  def handle_cast({:wait_for, schemas}, %State{} = s) do
-    tables =
-      schemas
-      |> Enum.reduce([], fn schema, acc ->
-        case schema.__schema__(:source) do
-          nil -> acc
-          source -> [source | acc]
-        end
-      end)
-
-    s = wait_for_storage(%{s | tables: s.tables ++ tables})
-    {:noreply, s}
-  end
-
-  @impl GenServer
-  def handle_info({:storage_up, ref}, %State{storage_ref: ref, checkout: checkout} = s) do
-    checkout
-    |> :ets.lookup(:checkout)
-    |> Enum.each(fn {:checkout, from} ->
-      GenServer.reply(from, :ok)
-    end)
-
-    :ets.delete_all_objects(checkout)
-
-    {:noreply, %{s | storage_ref: nil, storage_up: true}}
   end
 
   # Mnesia writes a transaction to its log, and the log reaches the disc
@@ -113,22 +69,42 @@ defmodule Ecto.Adapters.Mnesia.Connection do
 
   def id_seq(source), do: {@id_seq_table_name, source}
 
-  defp wait_for_storage(%State{storage_ref: nil} = s) do
-    conn = self()
-    ref = make_ref()
+  # A foreign key that 0.3 or the old API stored is a %ForeignKey{}, which
+  # holds the %Source{} of both ends, and the pair of columns in `fields`.
+  # Its module is gone, and Constraint.Proto would fail on it at every write
+  # to its table: it becomes the %Reference{} a migration would have
+  # registered, in one transaction. A database without one is left alone,
+  # so that a second start changes nothing.
+  defp convert_foreign_keys(tables) do
+    if @constraints in tables do
+      {:atomic, :ok} = :mnesia.transaction(fn -> convert_foreign_keys() end)
+    end
 
-    spawn(fn -> wait_for_storage_task(s.tables, conn, ref) end)
-
-    %{s | storage_ref: ref, storage_up: false}
+    :ok
   end
 
-  defp wait_for_storage(%State{storage_ref: ref} = s) do
-    Task.shutdown(ref)
-    wait_for_storage(%{s | storage_ref: nil})
+  defp convert_foreign_keys do
+    @constraints
+    |> :mnesia.match_object({@constraints, :_, %{__struct__: @foreign_key}}, :write)
+    |> Enum.each(fn {@constraints, table, foreign_key} = row ->
+      :ok = :mnesia.delete_object(row)
+
+      for reference <- references(foreign_key),
+          do: :ok = :mnesia.write({@constraints, table, reference})
+    end)
+
+    :ok
   end
 
-  defp wait_for_storage_task(tables, conn, ref) do
-    :ok = Storage.wait_for_tables(tables, :infinity)
-    send(conn, {:storage_up, ref})
+  defp references(%{name: name, from: %{table: table}, to: %{table: to_table}, fields: fields}) do
+    for {column, to_column} <- fields do
+      %Reference{
+        name: name,
+        table: table,
+        column: column,
+        to_table: to_table,
+        to_column: to_column
+      }
+    end
   end
 end
