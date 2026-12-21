@@ -29,7 +29,7 @@ Mnesia is Distributed Database Management System shipped with Erlang runtime. Be
 - [ ] Delete without primary key
 - [x] Unique constraint (primary keys)
 - [x] Unique constraint (arbitrary fields), from a unique index
-- [x] on_conflict (raise, nothing, replace)
+- [x] on_conflict (raise, nothing, replace), on the primary key or a unique index
 
 3. Associations
 - [x] has_one associations
@@ -156,7 +156,8 @@ end
   the records already in the table, and raises on a duplicate, leaving no
   index; one with `where:` raises. The check reads the table through an
   index with a lock on the whole table: **writes to a table with a unique
-  index are serialised**.
+  index are serialised**. `on_conflict` acts on a unique index as on the
+  primary key, and `conflict_target` names one by its columns.
 - **`references/2`** registers a foreign key, checked on insert and on update:
   a changeset with `foreign_key_constraint/3` gets its error. `on_delete` and
   `on_update` are not supported yet, and log a warning.

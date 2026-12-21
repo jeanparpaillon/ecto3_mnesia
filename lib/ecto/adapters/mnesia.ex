@@ -66,6 +66,11 @@ defmodule Ecto.Adapters.Mnesia do
     * A `left_join` returns the rows of an inner join. Joins deeper than one
       level and `many_to_many` associations are not supported.
     * `Repo.insert_all/3` with `:placeholders` raises an `ArgumentError`.
+    * `:on_conflict` as a query or a keyword list (`[inc: [count: 1]]`), and
+      a `:conflict_target` of `{:unsafe_fragment, _}`, raise an
+      `ArgumentError`. `:nothing`, `:replace_all`, `{:replace, fields}` and
+      `{:replace_all_except, fields}` act on the primary key or on a unique
+      index.
     * `Repo.delete_all/2` of a query with a `select` deletes by the first
       value selected, which must be the primary key.
     * Migrations do not run in a transaction: each command runs on its own.
@@ -103,8 +108,6 @@ defmodule Ecto.Adapters.Mnesia do
   @behaviour Ecto.Adapter.Storage
   @behaviour Ecto.Adapter.Transaction
 
-  import Ecto.Query
-
   @rollback {__MODULE__, :rollback}
 
   alias Ecto.Adapters.Mnesia
@@ -112,6 +115,7 @@ defmodule Ecto.Adapters.Mnesia do
   alias Ecto.Adapters.Mnesia.Connection
   alias Ecto.Adapters.Mnesia.Constraint
   alias Ecto.Adapters.Mnesia.Constraint.Unique
+  alias Ecto.Adapters.Mnesia.Property
   alias Ecto.Adapters.Mnesia.Query
   alias Ecto.Adapters.Mnesia.Record
   alias Ecto.Adapters.Mnesia.Source
@@ -276,14 +280,20 @@ defmodule Ecto.Adapters.Mnesia do
 
   @doc false
   @impl Ecto.Adapter.Schema
-  def insert(adapter_meta, schema_meta, params, on_conflict, returning, _opts) do
+  def insert(_adapter_meta, schema_meta, params, on_conflict, returning, _opts) do
     source = Source.new(schema_meta)
+    on_conflict = on_conflict!(source, on_conflict)
 
-    case tc_tx(fn -> upsert(source, params, on_conflict, adapter_meta) end) do
-      {time, {:atomic, [record]}} ->
-        result = Record.select(record, returning, source)
+    case tc_tx(fn -> upsert(source, params, on_conflict) end) do
+      {time, {:atomic, written}} ->
         Logger.debug("QUERY OK source=#{inspect(schema_meta.source)} type=insert db=#{time}µs")
-        {:ok, result}
+
+        # Nothing written, on_conflict: :nothing: no value, as an SQL
+        # database returns no row, and the struct keeps what it had.
+        case written do
+          [record] -> {:ok, Record.select(record, returning, source)}
+          [] -> {:ok, []}
+        end
 
       {time, {:aborted, {:invalid, constraints}}} ->
         Logger.debug(
@@ -429,35 +439,31 @@ defmodule Ecto.Adapters.Mnesia do
   ###
   ### Priv
   ###
-  defp do_insert_all(adapter_meta, schema_meta, _header, records, on_conflict, returning, _opts) do
+  defp do_insert_all(_adapter_meta, schema_meta, _header, records, on_conflict, returning, _opts) do
     source = Source.new(schema_meta)
+    on_conflict = on_conflict!(source, on_conflict)
 
-    case tc_tx(fn ->
-           Enum.map(records, fn params ->
-             upsert(source, params, on_conflict, adapter_meta)
-           end)
-         end) do
-      {time, {:atomic, created_records}} ->
+    case tc_tx(fn -> Enum.flat_map(records, &upsert(source, &1, on_conflict)) end) do
+      {time, {:atomic, written}} ->
+        # Without :returning, Ecto takes nil, as an SQL adapter gives it, and
+        # makes a struct of each row otherwise.
         result =
-          Enum.map(created_records, fn [record] ->
-            record
-            |> Record.select(returning, source)
-            |> Enum.map(&elem(&1, 1))
-          end)
+          if returning != [] do
+            Enum.map(written, fn record ->
+              record
+              |> Record.select(returning, source)
+              |> Enum.map(&elem(&1, 1))
+            end)
+          end
 
         Logger.debug(
           "QUERY OK source=#{inspect(schema_meta.source)} type=insert_all db=#{time}µs"
         )
 
-        {length(result), result}
+        {length(written), result}
 
-      {time, {:aborted, {:invalid, constraints}}} ->
-        Logger.debug(
-          "QUERY ERROR source=#{inspect(schema_meta.source)} type=insert_all db=#{time}µs #{inspect(constraints)}"
-        )
-
-        {0, nil}
-
+      # A violation is not a changeset error here: there is no changeset. It
+      # raises, {:invalid, constraints}, and none of the records is written.
       {_time, {:aborted, reason}} ->
         abort!(reason)
     end
@@ -557,51 +563,127 @@ defmodule Ecto.Adapters.Mnesia do
     end
   end
 
-  defp upsert(source, params, {:raise, [], []}, adapter_meta) do
-    case conflict?(params, source, adapter_meta) do
-      nil ->
-        do_insert(params, source)
+  # What on_conflict and conflict_target say, read before the transaction
+  # (docs/schema-changes.md §3): an action (:raise, :nothing or {:replace,
+  # columns}), and which conflict it acts on: :any for :nothing without a
+  # target, :key, or the name of one unique index. Any other conflict is a
+  # constraint error.
+  defp on_conflict!(_source, {:raise, [], []}), do: {:raise, :any}
 
-      {_rec, constraints} ->
-        :mnesia.abort({:invalid, constraints})
+  defp on_conflict!(source, {:nothing, [], target}),
+    do: {:nothing, if(target == [], do: :any, else: conflict_target!(source, target))}
+
+  # :replace_all, {:replace_all_except, _} and {:replace, _} are the columns
+  # to replace. Without a target, the conflict is on the key, as SQL wants a
+  # target there.
+  defp on_conflict!(source, {columns, [], target}) when is_list(columns),
+    do: {{:replace, columns}, if(target == [], do: :key, else: conflict_target!(source, target))}
+
+  defp on_conflict!(_source, {%Ecto.Query{}, _params, _target}) do
+    raise ArgumentError,
+          "on_conflict as a query or a keyword list, such as [inc: [count: 1]], " <>
+            "is not supported by Ecto.Adapters.Mnesia: give :raise, :nothing, " <>
+            ":replace_all, {:replace, fields} or {:replace_all_except, fields}"
+  end
+
+  defp conflict_target!(_source, {:unsafe_fragment, fragment}) do
+    raise ArgumentError,
+          "conflict_target {:unsafe_fragment, #{inspect(fragment)}} is SQL, " <>
+            "which Ecto.Adapters.Mnesia cannot run: give columns"
+  end
+
+  # The columns of the primary key, or of one unique index, in any order. A
+  # unique index that holds the whole key conflicts when the key does.
+  defp conflict_target!(%Source{table: table, primary_key: primary_key}, columns) do
+    target = Enum.sort(columns)
+    sorted_key = Enum.sort(primary_key)
+
+    case Enum.find(unique_indexes(table), fn {_name, index} -> Enum.sort(index) == target end) do
+      _ when target == sorted_key ->
+        :key
+
+      nil ->
+        raise ArgumentError,
+              "conflict_target #{inspect(columns)} names neither the primary key " <>
+                "#{inspect(primary_key)} nor a unique index of table #{table}"
+
+      {name, index} ->
+        if primary_key -- index == [], do: :key, else: Atom.to_string(name)
     end
   end
 
-  defp upsert(source, params, {:nothing, [], []}, adapter_meta) do
-    case conflict?(params, source, adapter_meta) do
-      nil ->
-        do_insert(params, source)
+  defp unique_indexes(table) do
+    case Property.fetch(table) do
+      {:ok, %{indexes: indexes}} ->
+        for {name, %{unique: true, columns: columns}} <- indexes, do: {name, columns}
 
-      {_rec, _constraints} ->
-        [Record.new(params, source)]
+      :error ->
+        []
     end
   end
 
-  defp upsert(source, params, {fields, [], []}, adapter_meta) when is_list(fields) do
-    all_fields = Source.fields(source)
+  # The record is written unless it conflicts: with the record of the same
+  # key, or with a record that a unique index finds (Unique.conflicts/2).
+  # Returns what was written.
+  defp upsert(source, params, {:raise, :any}) do
+    record = new_record(params, source)
 
-    case all_fields -- fields do
+    case key_conflict(source, record) do
       [] ->
-        # ie replace_all
-        do_insert(params, source)
+        :ok = write!(source, record)
+        [record]
 
-      _ ->
-        case conflict?(params, source, adapter_meta) do
-          nil ->
-            do_insert(params, source)
-
-          {conflict, _constraints} ->
-            updated = conflict |> Record.new(source) |> Record.update(params, source, fields)
-            with :ok <- :mnesia.write(source.table, updated, :write), do: [updated]
-        end
+      [_existing] ->
+        :mnesia.abort({:invalid, key_constraints(source)})
     end
   end
 
-  defp do_insert(params, source) do
-    record = params |> Record.gen_id(source) |> Record.new(source)
-    :ok = write!(source, record)
-    [record]
+  defp upsert(source, params, {action, target}) do
+    record = new_record(params, source)
+
+    conflicts =
+      Enum.map(key_conflict(source, record), &{:key, &1}) ++ Unique.conflicts(source, record)
+
+    {targeted, others} =
+      Enum.split_with(conflicts, fn {on, _existing} -> target in [:any, on] end)
+
+    # A record that conflicts on the target is the one acted on: that it
+    # conflicts on another index too is no error, as in SQL.
+    acted_on = for {_on, existing} <- targeted, do: elem(existing, 1)
+    errors = for {on, existing} <- others, elem(existing, 1) not in acted_on, uniq: true, do: on
+
+    case {errors, targeted, action} do
+      {[_ | _], _targeted, _action} ->
+        :mnesia.abort({:invalid, Enum.flat_map(errors, &constraints(source, &1))})
+
+      {[], [], _action} ->
+        :ok = write!(source, record)
+        [record]
+
+      {[], _targeted, :nothing} ->
+        []
+
+      # The record found is updated, by its own key.
+      {[], [{_on, existing} | _], {:replace, columns}} ->
+        updated = Record.update(existing, params, source, columns -- key_columns(source))
+        :ok = write!(source, updated)
+        [updated]
+    end
   end
+
+  defp new_record(params, source), do: params |> Record.gen_id(source) |> Record.new(source)
+
+  defp key_conflict(source, record), do: :mnesia.read(source.table, elem(record, 1), :write)
+
+  defp constraints(source, :key), do: key_constraints(source)
+  defp constraints(_source, name), do: [{:unique, name}]
+
+  # As ecto_sql names an index of each column of the key, which
+  # unique_constraint/3 takes by default.
+  defp key_constraints(%Source{table: table, primary_key: primary_key}),
+    do: for(column <- primary_key, do: {:unique, "#{table}_#{column}_index"})
+
+  defp key_columns(%Source{primary_key: primary_key}), do: [:__key__ | primary_key]
 
   # The key of Mnesia is the first element after the record name, whatever
   # the primary key: :__key__ when it is composite.
@@ -638,39 +720,6 @@ defmodule Ecto.Adapters.Mnesia do
     case Constraint.check(source, params) ++ Unique.check(source, record) do
       [] -> :mnesia.write(source.table, record, :write)
       violated -> :mnesia.abort({:invalid, violated})
-    end
-  end
-
-  defp conflict?(params, source, %{repo: repo}) do
-    source
-    |> Source.uniques(params)
-    |> case do
-      [] ->
-        nil
-
-      uniques ->
-        # The table of the source, not the schema's: ecto_sql writes
-        # schema_migrations through Ecto.put_meta(source: ...).
-        {Atom.to_string(source.table), source.schema}
-        |> from()
-        |> where(^uniques)
-        |> repo.one()
-        |> case do
-          nil ->
-            nil
-
-          conflict ->
-            constraints =
-              uniques
-              |> Enum.reduce([], fn {key, value}, acc ->
-                case Map.get(conflict, key) do
-                  ^value -> [{:unique, "#{source.table}_#{key}_index"} | acc]
-                  _ -> acc
-                end
-              end)
-
-            {conflict, constraints}
-        end
     end
   end
 

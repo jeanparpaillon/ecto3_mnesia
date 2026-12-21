@@ -72,20 +72,6 @@ defmodule Ecto.Adapters.Mnesia.Source do
     schema.__schema__(:fields)
   end
 
-  @doc false
-  @spec uniques(t(), Keyword.t()) :: [{atom(), term()}]
-  def uniques(%{schema: schema}, params) do
-    keys = schema.__schema__(:primary_key)
-
-    keys
-    |> Enum.reduce([], fn key, acc ->
-      case Keyword.fetch(params, key) do
-        {:ok, value} -> [{key, value} | acc]
-        :error -> acc
-      end
-    end)
-  end
-
   @doc """
   The source with the Erlang variable of each attribute, which only a query
   through QLC reads (`qlc_attributes_pattern/1`, `to_erl_var/2`).

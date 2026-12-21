@@ -19,25 +19,34 @@ defmodule Ecto.Adapters.Mnesia.Constraint.Unique do
   `source`, violates: `[{:unique, name}]`.
   """
   @spec check(Source.t(), tuple()) :: [{:unique, String.t()}]
-  def check(%Source{table: table, index: index}, record) do
+  def check(source, record) do
+    for {name, _other} <- conflicts(source, record), uniq: true, do: {:unique, name}
+  end
+
+  @doc """
+  The records that `record` conflicts with, each with the name of the unique
+  index on which it does: what an upsert reads (docs/schema-changes.md §4.3).
+  """
+  @spec conflicts(Source.t(), tuple()) :: [{String.t(), tuple()}]
+  def conflicts(%Source{table: table, index: index}, record) do
     for {name, columns, nulls_distinct} <- Property.unique_indexes(table),
         positions = Enum.map(columns, &Map.fetch!(index, &1)),
         values = Enum.map(positions, &elem(record, &1)),
         # nil is distinct from nil, as in SQL, unless nulls_distinct: false.
         not (nulls_distinct and nil in values),
-        violated?(table, record, hd(columns), Enum.zip(positions, values)),
-        do: {:unique, name}
+        other <- others(table, record, hd(columns), Enum.zip(positions, values)),
+        do: {name, other}
   end
 
   # The index holds a column that is not the key of Mnesia, or it would hold
   # the whole primary key, and Property.unique_indexes/1 leaves those out:
   # its first column has a Mnesia index (DDL).
-  defp violated?(table, record, column, [{_position, value} | _] = values) do
+  defp others(table, record, column, [{_position, value} | _] = values) do
     key = elem(record, 1)
 
     table
     |> :mnesia.index_read(value, column)
-    |> Enum.any?(fn other ->
+    |> Enum.filter(fn other ->
       # The record itself, when it is updated, conflicts with nothing.
       elem(other, 1) !== key and
         Enum.all?(values, fn {position, value} -> elem(other, position) === value end)

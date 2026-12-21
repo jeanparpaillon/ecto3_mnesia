@@ -113,28 +113,4 @@ defmodule Ecto.Adapters.Mnesia.SourceTest do
              } = ret
     end
   end
-
-  describe ".uniques" do
-    setup do
-      simple = Source.new(%{schema: SimpleSchema, source: "layout_simple"})
-      comp_key = Source.new(%{schema: CompKeySchema, source: "layout_comp_key"})
-
-      [simple: simple, comp_key: comp_key]
-    end
-
-    test "SimpleSchema - no params", %{simple: simple} do
-      ret = Source.uniques(simple, [])
-      assert [] = ret
-    end
-
-    test "SimpleSchema - key param", %{simple: simple} do
-      ret = Source.uniques(simple, id: 1, field: "field 1")
-      assert [id: 1] = ret
-    end
-
-    test "CompKeySchema - one key param", %{comp_key: comp_key} do
-      ret = Source.uniques(comp_key, key2: 1, field: "field 1")
-      assert [key2: 1] = ret
-    end
-  end
 end

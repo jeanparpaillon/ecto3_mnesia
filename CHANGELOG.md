@@ -97,6 +97,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * The table property `:ecto3_mnesia` is version 2: an index records whether
   it is unique. Version 1 is still read; a build before this one raises on
   version 2
+* `on_conflict` acts on unique indexes as on the primary key. `:nothing`
+  without `conflict_target` skips a record that conflicts on either, and
+  returns no value, as SQL does: the struct keeps a `nil` id. A
+  `conflict_target` names the primary key or one unique index, by its
+  columns in any order: only that one is a conflict, any other a constraint
+  error; columns that name neither raise an `ArgumentError`, where any
+  `conflict_target` failed with a `FunctionClauseError`. `{:replace, …}`,
+  `:replace_all` and `{:replace_all_except, …}` update the record found, by
+  its own key; without a target, the conflict is on the key. `on_conflict`
+  as a query or a keyword list (`[inc: …]`), and a `conflict_target` of
+  `{:unsafe_fragment, _}`, raise an `ArgumentError`
+* `insert_all` raises `Ecto.Adapters.Mnesia.Error` with
+  `{:invalid, constraints}` on a violation, and writes none of its records,
+  where it returned `{0, nil}`; it counts the records written, those that
+  `on_conflict: :nothing` skips left out
+* Fix: `insert_all` without `:returning` returns `{count, nil}`, where it
+  returned a struct of `nil` fields per record
 * Fix: starting a repository no longer restarts Mnesia when its directory is
   configured as a relative path
 * Fix: `Repo.update_all/3` with a parameter in its `where` updates the rows
