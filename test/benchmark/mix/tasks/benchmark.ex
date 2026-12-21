@@ -1,152 +1,154 @@
-# credo:disable-for-this-file
 defmodule Mix.Tasks.Benchmark do
+  @shortdoc "Measures each kind of query through Ecto against plain Mnesia"
   @moduledoc """
-  Run benchmark
+  Measures each kind of query of the target table of `docs/performance.md`
+  §4 through Ecto and by hand, and prints the factor of each: Ecto's
+  average over the reference's.
+
+      mix benchmark [KIND...] [--rows N] [--batch N] [--time S] [--warmup S]
+                    [--memory-time S] [--load TAG_OR_PATH]... [--no-save]
+
+  Every kind runs without a `KIND`. One sample is `--batch` queries (100) on
+  a table of `--rows` rows (1000); the times printed per query divide by it.
+
+  Each run is saved in `benchmarks/runs/<tag>.benchee`, its tag the commit
+  (`git describe --always --dirty`). `--load` adds a saved run, by its tag or
+  its path, to the comparison and to the factors. The HTML report is written
+  to `benchmarks/html/`, and not opened.
   """
-  @shortdoc "Run benchmark"
 
   use Mix.Task
 
-  alias Ecto.Adapters.Mnesia.Benchmark.Queries
-  alias Ecto.Adapters.Mnesia.Benchmark.Repo
-  alias Ecto.Adapters.Mnesia.Benchmark.Schema
+  alias Ecto.Adapters.Mnesia.Benchmark
 
-  @default_n 1000
-  @base_dir Path.join(__DIR__, "../../../../benchmarks") |> Path.expand()
-  @mnesia_dir Path.join(@base_dir, "mnesia") |> to_charlist()
+  @base_dir Path.expand("../../../../benchmarks", __DIR__)
+  @runs_dir Path.join(@base_dir, "runs")
+
+  @switches [
+    rows: :integer,
+    batch: :integer,
+    time: :float,
+    warmup: :float,
+    memory_time: :float,
+    load: :keep,
+    save: :boolean
+  ]
 
   @impl Mix.Task
   def run(args) do
-    n =
-      case args do
-        [n | _] -> String.to_integer(n)
-        _ -> @default_n
-      end
+    {options, names} = OptionParser.parse!(args, strict: @switches)
 
-    indices = 1..n |> Enum.shuffle()
+    kinds = Benchmark.fetch_kinds!(names)
+    rows = Keyword.get(options, :rows, Benchmark.default_rows())
+    batch_size = Keyword.get(options, :batch, Benchmark.default_batch())
+    batch = Benchmark.batch(rows, batch_size)
 
-    Mix.shell().info("Setting up database")
-    setup()
-
-    Mix.shell().info("Provisioning database")
-    provision(n)
-    # Just for debugging
-    # traverse_table_and_show(:test_table)
+    Mix.shell().info("Setting up a table of #{rows} rows")
+    Benchmark.setup!(@base_dir, rows)
 
     try do
-      opts = [
-        time: 10,
-        memory_time: 2,
-        formatters: [
-          Benchee.Formatters.HTML,
-          # {Benchee.Formatters.JSON, file: "output/json/provision.json"},
-          Benchee.Formatters.Console
-        ],
-        before_each: & &1
-      ]
-
-      Benchee.run(benchmarks(indices), opts)
+      suite = Benchee.run(jobs(kinds, batch), benchee_options(options))
+      print_factors(suite, kinds, batch_size)
     after
-      cleanup()
+      Benchmark.cleanup()
     end
   end
 
-  defp benchmarks(indices) do
-    %{
-      "ecto.get.id" => &Queries.ecto_get_id/1,
-      "mnesia.get.id" => &Queries.mnesia_get_id/1,
-      "qlc.get.id" => &Queries.qlc_get_id/1,
-      "ecto.get.int.idx" => &Queries.ecto_get_int_idx/1,
-      "mnesia.get.int.idx" => &Queries.mnesia_get_int_idx/1,
-      "qlc.get.int.idx" => &Queries.qlc_get_int_idx/1,
-      "ecto.get.string.idx" => &Queries.ecto_get_int_idx/1,
-      "mnesia.get.string.idx" => &Queries.mnesia_get_string_idx/1,
-      "qlc.get.string.idx" => &Queries.qlc_get_string_idx/1,
-      "ecto.get.int.non.idx" => &Queries.ecto_get_int_non_idx/1,
-      "mnesia.get.int.non.idx" => &Queries.mnesia_get_int_non_idx/1,
-      "qlc.get.int.non.idx" => &Queries.qlc_get_int_non_idx/1,
-      "ecto.get.string.non.idx" => &Queries.ecto_get_string_non_idx/1,
-      "mnesia.get.string.non.idx" => &Queries.mnesia_get_string_non_idx/1,
-      "qlc.get.string.non.idx" => &Queries.qlc_get_string_non_idx/1
-    }
-    |> Enum.reduce(%{}, fn {name, fun}, acc ->
-      Map.put(acc, name, do_fun(fun, indices))
+  # "ecto.<kind>" beside "<reference>.<kind>", the names Benchee keeps in a
+  # saved run, and which print_factors/3 pairs.
+  defp jobs(kinds, batch) do
+    kinds
+    |> Enum.flat_map(fn kind ->
+      [
+        {"ecto.#{kind.name}", Benchmark.job(kind, kind.ecto, batch)},
+        {"#{kind.reference}.#{kind.name}", Benchmark.job(kind, kind.mnesia, batch)}
+      ]
     end)
+    |> Map.new()
   end
 
-  defp setup do
-    File.mkdir_p!(@base_dir)
+  defp benchee_options(options) do
+    loads =
+      options
+      |> Keyword.get_values(:load)
+      |> Enum.map(fn load ->
+        if File.exists?(load), do: load, else: Path.join(@runs_dir, "#{load}.benchee")
+      end)
 
-    Application.put_env(:ecto3_mnesia, :ecto_repos, [Repo], persistent: true)
-    Application.put_env(:mnesia, :dir, @mnesia_dir, persistent: true)
+    save =
+      if Keyword.get(options, :save, true) do
+        tag = tag()
+        Mix.shell().info("This run is saved as #{tag}")
+        [path: Path.join(@runs_dir, "#{tag}.benchee"), tag: tag]
+      else
+        false
+      end
 
-    Mix.Task.run("ecto.create", [])
-
-    Application.ensure_all_started(:ecto3_mnesia)
-
-    Logger.configure(level: :info)
-
-    {:ok, _repo} = Repo.start_link()
-
-    :mnesia.create_table(:test_table,
-      disc_copies: [node()],
-      record_name: Schema,
-      attributes: [
-        :id,
-        :indexed_int_field,
-        :non_indexed_int_field,
-        :indexed_field,
-        :non_indexed_field,
-        :inserted_at,
-        :updated_at
-      ],
-      # storage_properties: [ets: [:compressed]],
-      type: :ordered_set,
-      index: [:indexed_int_field, :indexed_field]
-    )
-
-    :mnesia.wait_for_tables([:test_table], 1000)
-    :mnesia.clear_table(:test_table)
+    [
+      time: Keyword.get(options, :time, 3),
+      warmup: Keyword.get(options, :warmup, 1),
+      memory_time: Keyword.get(options, :memory_time, 0),
+      save: save,
+      load: if(loads == [], do: false, else: loads),
+      formatters: [
+        {Benchee.Formatters.HTML,
+         file: Path.join([@base_dir, "html", "index.html"]), auto_open: false},
+        Benchee.Formatters.Console
+      ]
+    ]
   end
 
-  defp provision(n) do
-    1..n
-    |> Enum.each(fn x ->
-      {:ok, _} =
-        Repo.insert(%Schema{
-          indexed_int_field: x,
-          non_indexed_int_field: x,
-          indexed_field: "field-#{x}",
-          non_indexed_field: "field-#{x}"
-        })
-    end)
+  defp tag do
+    case System.cmd("git", ["describe", "--always", "--dirty"], stderr_to_stdout: true) do
+      {tag, 0} -> String.trim(tag)
+      _ -> "run-#{System.os_time(:second)}"
+    end
   end
 
-  defp cleanup do
-    Mix.Task.run("ecto.drop", [])
+  # After Benchee's own output: per kind, the time of one query on each side
+  # and Ecto's factor, then the factor of each run loaded.
+  defp print_factors(suite, kinds, batch_size) do
+    averages =
+      Map.new(suite.scenarios, fn scenario ->
+        {{scenario.tag, scenario.job_name}, scenario.run_time_data.statistics.average}
+      end)
+
+    loaded = suite.scenarios |> Enum.map(& &1.tag) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+
+    header = ["kind", "reference", "µs", "ecto µs", "factor" | Enum.map(loaded, &"factor #{&1}")]
+
+    lines =
+      Enum.map(kinds, fn kind ->
+        reference = averages[{nil, "#{kind.reference}.#{kind.name}"}]
+        ecto = averages[{nil, "ecto.#{kind.name}"}]
+
+        [
+          kind.name,
+          kind.reference,
+          per_query(reference, batch_size),
+          per_query(ecto, batch_size),
+          factor(averages, nil, kind)
+          | Enum.map(loaded, &factor(averages, &1, kind))
+        ]
+      end)
+
+    Mix.shell().info([
+      "\nFactor of Ecto over the reference, per kind\n\n",
+      Benchmark.table([header | lines])
+    ])
   end
 
-  # @doc false
-  # def traverse_table_and_show(table_name) do
-  #   iterator = fn rec, _ ->
-  #     :io.format("~p~n", [rec])
-  #     []
-  #   end
+  defp per_query(nil, _batch_size), do: "-"
 
-  #   case :mnesia.is_transaction() do
-  #     true ->
-  #       :mnesia.foldl(iterator, [], table_name)
+  defp per_query(average, batch_size),
+    do: :erlang.float_to_binary(average / batch_size / 1000, decimals: 1)
 
-  #     false ->
-  #       exec = fn {fun, tab} -> :mnesia.foldl(fun, [], tab) end
-  #       :mnesia.activity(:transaction, exec, [{iterator, table_name}], :mnesia_frag)
-  #   end
-  # end
-
-  defp do_fun(fun, indices) do
-    {
-      fn -> Enum.map(indices, fn i -> fun.(i) end) end,
-      before_each: & &1
-    }
+  defp factor(averages, tag, kind) do
+    with reference when is_number(reference) <- averages[{tag, "#{kind.reference}.#{kind.name}"}],
+         ecto when is_number(ecto) <- averages[{tag, "ecto.#{kind.name}"}] do
+      "×" <> :erlang.float_to_binary(ecto / reference, decimals: 1)
+    else
+      _ -> "-"
+    end
   end
 end

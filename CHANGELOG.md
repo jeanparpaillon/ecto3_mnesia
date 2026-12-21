@@ -73,6 +73,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fix: `Repo.update_all/3` with a parameter in its `where` updates the rows
   that match, where it compared the field with a value of its `set` and
   updated none
+* `mix benchmark` (in this repository) measures every kind of query of
+  `docs/performance.md` against the same read or write by hand, prints Ecto's
+  factor over it, and saves each run to compare with the next; `mix profile
+  KIND` prints where one kind spends its time, per module
 
 ### 0.3.0
 

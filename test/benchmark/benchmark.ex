@@ -1,0 +1,205 @@
+defmodule Ecto.Adapters.Mnesia.Benchmark do
+  @moduledoc false
+  # What `mix benchmark` and `mix profile` share: the kinds of query of the
+  # target table of docs/performance.md §4, and the data they run on.
+
+  alias Ecto.Adapters.Mnesia.Benchmark.Queries
+  alias Ecto.Adapters.Mnesia.Benchmark.Repo
+  alias Ecto.Adapters.Mnesia.Benchmark.Schema
+
+  @default_rows 1000
+  @default_batch 100
+
+  # The rows past it start an `in ^list` or an `order_by` + `limit`: each
+  # reads that many rows from its parameter on.
+  @span Queries.span()
+
+  @type kind :: %{
+          name: String.t(),
+          reference: String.t(),
+          ecto: (pos_integer() -> term()),
+          mnesia: (pos_integer() -> term()),
+          restore: boolean()
+        }
+
+  def default_rows, do: @default_rows
+  def default_batch, do: @default_batch
+
+  @doc """
+  One per kind of the target table. `reference` names the hand-written side:
+  Mnesia in a transaction, or QLC with `=:=` for the join. A kind that
+  deletes has `restore`: its rows are written back after each run, untimed.
+  """
+  @spec kinds() :: [kind()]
+  def kinds do
+    [
+      kind("get.id", :get_id),
+      kind("get.int.idx", :get_int_idx),
+      kind("get.string.idx", :get_string_idx),
+      kind("get.int.non.idx", :get_int_non_idx),
+      kind("get.string.non.idx", :get_string_non_idx),
+      kind("in.idx", :in_idx),
+      kind("order.limit", :order_limit),
+      kind("join", :join, reference: "qlc"),
+      kind("update", :update),
+      kind("delete", :delete, restore: true),
+      kind("update_all", :update_all),
+      kind("delete_all", :delete_all, restore: true)
+    ]
+  end
+
+  defp kind(name, fun, options \\ []) do
+    reference = Keyword.get(options, :reference, "mnesia")
+
+    %{
+      name: name,
+      reference: reference,
+      ecto: Function.capture(Queries, :"ecto_#{fun}", 1),
+      mnesia: Function.capture(Queries, :"#{reference}_#{fun}", 1),
+      restore: Keyword.get(options, :restore, false)
+    }
+  end
+
+  @spec fetch_kinds!([String.t()]) :: [kind()]
+  def fetch_kinds!([]), do: kinds()
+
+  def fetch_kinds!(names) do
+    kinds = Map.new(kinds(), &{&1.name, &1})
+
+    Enum.map(names, fn name ->
+      case kinds do
+        %{^name => kind} ->
+          kind
+
+        _ ->
+          Mix.raise(
+            "unknown kind #{inspect(name)}; one of: #{Enum.map_join(kinds(), ", ", & &1.name)}"
+          )
+      end
+    end)
+  end
+
+  @doc """
+  The parameters of one run: `batch` distinct rows, the same from one run to
+  the next, so that two runs compare.
+  """
+  @spec batch(pos_integer(), pos_integer()) :: [pos_integer()]
+  def batch(rows, batch) do
+    if rows <= @span, do: Mix.raise("--rows must be above #{@span}")
+
+    :rand.seed(:exsss, {3, 1, 1})
+    Enum.take_random(1..(rows - @span), batch)
+  end
+
+  @doc """
+  Runs `fun` on each parameter of the batch: one sample is `batch` queries.
+  A kind that deletes is given back its rows after each sample.
+  """
+  @spec job(kind(), (pos_integer() -> term()), [pos_integer()]) ::
+          {(-> :ok), Keyword.t()}
+  def job(%{restore: restore}, fun, batch) do
+    run = fn -> Enum.each(batch, fun) end
+
+    if restore do
+      records = Enum.flat_map(batch, &:mnesia.dirty_read(:test_table, &1))
+      {run, after_each: fn _ -> Enum.each(records, &:mnesia.dirty_write(:test_table, &1)) end}
+    else
+      {run, []}
+    end
+  end
+
+  @doc "Creates the database in `dir`, starts the repository and fills it."
+  @spec setup!(Path.t(), pos_integer()) :: :ok
+  def setup!(dir, rows) do
+    File.mkdir_p!(dir)
+
+    Application.put_env(:ecto3_mnesia, :ecto_repos, [Repo], persistent: true)
+
+    Application.put_env(:mnesia, :dir, dir |> Path.join("mnesia") |> to_charlist(),
+      persistent: true
+    )
+
+    Mix.Task.run("ecto.create", [])
+    {:ok, _} = Application.ensure_all_started(:ecto3_mnesia)
+    Logger.configure(level: :info)
+    {:ok, _repo} = Repo.start_link()
+
+    create_table!(:test_table, Schema,
+      attributes: [
+        :id,
+        :indexed_int_field,
+        :non_indexed_int_field,
+        :indexed_field,
+        :non_indexed_field,
+        :inserted_at,
+        :updated_at
+      ],
+      index: [:indexed_int_field, :indexed_field]
+    )
+
+    create_table!(:child_table, Ecto.Adapters.Mnesia.Benchmark.Child,
+      attributes: [:id, :parent_id, :value],
+      index: [:parent_id]
+    )
+
+    provision(rows)
+  end
+
+  defp create_table!(table, record_name, options) do
+    options = [disc_copies: [node()], record_name: record_name, type: :ordered_set] ++ options
+
+    case :mnesia.create_table(table, options) do
+      {:atomic, :ok} -> :ok
+      {:aborted, {:already_exists, ^table}} -> :ok
+    end
+
+    :ok = :mnesia.wait_for_tables([table], 5_000)
+    {:atomic, :ok} = :mnesia.clear_table(table)
+  end
+
+  # Through the adapter, so that the values are stored as Ecto dumps them.
+  # The ids are given: the queries look rows up by them, and a sequence left
+  # by an earlier run would shift autogenerated ones.
+  defp provision(rows) do
+    Enum.each(1..rows, fn x ->
+      {:ok, _} =
+        Repo.insert(%Schema{
+          id: x,
+          indexed_int_field: x,
+          non_indexed_int_field: x,
+          indexed_field: "field-#{x}",
+          non_indexed_field: "field-#{x}"
+        })
+
+      {:ok, _} =
+        Repo.insert(%Ecto.Adapters.Mnesia.Benchmark.Child{
+          id: x,
+          parent_id: x,
+          value: "child-#{x}"
+        })
+    end)
+  end
+
+  @doc "Lines of columns, the first left-aligned and the others right-aligned."
+  @spec table([[String.t()]]) :: iodata()
+  def table(lines) do
+    [first_width | widths] =
+      lines
+      |> Enum.zip_with(& &1)
+      |> Enum.map(fn column -> column |> Enum.map(&String.length/1) |> Enum.max() end)
+
+    Enum.map(lines, fn [first | rest] ->
+      [
+        String.pad_trailing(first, first_width),
+        Enum.zip_with(rest, widths, fn text, width -> ["  ", String.pad_leading(text, width)] end),
+        "\n"
+      ]
+    end)
+  end
+
+  @spec cleanup() :: :ok
+  def cleanup do
+    Mix.Task.run("ecto.drop", [])
+    :ok
+  end
+end

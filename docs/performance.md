@@ -42,7 +42,8 @@ key, and is worse through QLC. Every query through QLC costs ~0.7 ms
 **whatever it reads**: a fixed cost, not the scan.
 
 Joins, preloads, `order_by`, `limit`/`offset`, `update_all` and `delete_all`
-are not in the benchmark today; their factor is not known yet.
+were not in the benchmark; 3.1 added them, and §4 gives the factor of every
+kind.
 
 ## 3. Where the time goes
 
@@ -76,8 +77,23 @@ Two smaller costs on the same path:
   `mnesia:index_read`; with `==` it traverses the table with `select`.
   Verified with `qlc:info/1` on the handle the adapter builds for
   `where: s.indexed_int_field == ^5`. The hand-written QLC of the benchmark
-  ([`src/qlc_queries.erl`](../src/qlc_queries.erl), `element(N, X) == V`)
-  scans as well, which is why `qlc.get.id` is slower than `ecto.get.id`.
+  (`element(N, X) == V`) scanned as well, which is why `qlc.get.id` was
+  slower than `ecto.get.id`. 3.1 kept QLC by hand for the join only, written
+  with `=:=`
+  ([`test/benchmark/qlc_queries.erl`](../test/benchmark/qlc_queries.erl)):
+  its `qlc:info/1` reads the outer source with `mnesia:read` and the inner one
+  with `mnesia:index_read`.
+
+### Through QLC: a filter that is not a match specification, row by row
+
+Measured by 3.1, on 1000 rows. QLC turns a filter on one generator, such as
+`==` with a parameter, into a match specification, which Mnesia runs. What it
+cannot turn into one is called for every row, and, the handle coming from
+`erl_eval`, interpreted: `lists:member/2` for `in ^list`, and the condition
+between the two generators of a join, for every pair. `orddict` (the
+bindings of `erl_eval`) takes 75 % of an `in ^list` of 10 values on an
+indexed field, 138 ms a query, and 62 % of a join on the key, 82 ms; nothing
+of either is Ecto's.
 
 ### Writes: the parse transform at every call
 
@@ -118,25 +134,29 @@ read one record by its key.
 - **Decided:** no test compares two durations. Correctness stays with the
   test suite, the factor with the benchmark (issue #7).
 - **Decided — the target.** From §2 and §3, with Ecto's ~5 µs as the floor:
+  the reference's time plus 5 µs, over the reference's. For a kind that
+  returns or writes several rows, or builds a changeset, Ecto costs more than
+  that, and the floor is a lower bound.
 
   | Kind | today | floor | target |
   |---|---:|---:|---:|
-  | by key | ×1.6 | ×1.6 | ×2 |
-  | by indexed field (one row) | ×73 | ×1.5 | ×2 |
-  | scan, no index | ×30 | ×1.2 | ×1.5 |
-  | `in ^list` on an indexed field (a preload) | not measured | | ×2 |
-  | `order_by` + `limit` | not measured | | ×2 |
-  | join | not measured | | ×5 |
-  | `Repo.update` / `Repo.delete` by key | ×260 | | ×3 |
-  | `update_all` / `delete_all` | not measured | | ×2 |
+  | by key | ×1.5 | ×1.6 | ×2 |
+  | by indexed field (one row) | ×56 | ×1.5 | ×2 |
+  | scan, no index | ×18 to ×23 | ×1.2 | ×1.5 |
+  | `in ^list` on an indexed field (a preload) | ×3 500 | ×1.1 | ×2 |
+  | `order_by` + `limit` | ×8.4 | ×1.05 | ×2 |
+  | join | ×4 300 | ×1.3 | ×5 |
+  | `Repo.update` / `Repo.delete` by key | ×259 / ×181 | ×1.3 / ×1.2 | ×3 |
+  | `update_all` / `delete_all` | ×30 / ×23 | ×1.2 | ×2 |
 
-  For the kinds not measured yet, 3.1 writes today's factor and the floor in
-  this table. A target that turns out below its floor goes back to the
-  maintainer; it is not changed in a pull request.
+  "today" is `mix benchmark` after 3.1, Ecto 3.15.0 on OTP 29.0.3, 1000 rows,
+  the kinds of §5.1. The floors of the first three rows are from §2; by key,
+  Ecto still adds 5 µs to the reference's 9.7. No target is below its floor.
 - **Decided — writes are in scope.** `Repo.update` and `Repo.delete` are not
   queries, but the cause and the fix are the same (§5.2).
 - **Open — joins (§5.3).** Keep QLC, built without `erl_eval`, or join in
-  Elixir over single-source reads. Decided once 3.1 measures a join.
+  Elixir over single-source reads. 3.1 measured a join: ×4 300, the
+  condition between the sources interpreted for every pair (§3).
 
 ## 5. Design
 
@@ -157,7 +177,23 @@ and `mix profile` calls `Queries.get_int_idx/1`, which does not exist
 breakdown of §3. OTP 25 is supported (workstream 1), so it uses `eprof`,
 and `tprof` where OTP has it.
 
-Both tasks live where 1.1 moves them.
+Both tasks live where 1.1 moves them, `test/benchmark/`, and run in this
+repository only:
+
+```sh
+mix benchmark [KIND...] [--rows N] [--batch N] [--time S] [--load TAG]...
+mix profile KIND [--reference]
+```
+
+The kinds, each `ecto.<kind>` beside `mnesia.<kind>`, or `qlc.join`:
+`get.id`; `get.int.idx` and `get.string.idx`; `get.int.non.idx` and
+`get.string.non.idx`; `in.idx`, 10 values; `order.limit`, a range on a
+field without an index sorted by it, 10 rows; `join`, by key on the outer
+source and by an indexed field on the inner one; `update`, `delete`,
+`update_all` and `delete_all`, one row. A sample is 100 queries on 1000
+rows, each query checks its answer, and the rows a kind deletes are written
+back between samples, untimed. A run is saved in
+`benchmarks/runs/<commit>.benchee`; `--load <commit>` adds it to the factors.
 
 ### 5.2 Single-source queries: match specifications
 

@@ -15,6 +15,7 @@ defmodule EctoMnesia.MixProject do
       package: package(),
       docs: docs(),
       elixirc_paths: elixirc_paths(Mix.env()),
+      erlc_paths: erlc_paths(Mix.env()),
       consolidate_protocols: Mix.env() != :test
     ]
   end
@@ -32,9 +33,9 @@ defmodule EctoMnesia.MixProject do
     ]
   end
 
-  # `mix profile` (test/benchmark) calls :fprof, which is in :tools. Only in
-  # the environments that compile test/benchmark: a dependent application
-  # builds this one in :prod and must not need :tools.
+  # `mix profile` (test/benchmark) calls :tprof, or :eprof before OTP 27,
+  # both in :tools. Only in the environments that compile test/benchmark: a
+  # dependent application builds this one in :prod and must not need :tools.
   defp dev_applications(env) when env in [:dev, :test], do: [:tools]
   defp dev_applications(_), do: []
 
@@ -43,6 +44,11 @@ defmodule EctoMnesia.MixProject do
   defp elixirc_paths(:test), do: ["lib", "test/support", "test/benchmark"]
   defp elixirc_paths(:dev), do: ["lib", "test/benchmark"]
   defp elixirc_paths(_), do: ["lib"]
+
+  # The QLC reference of the benchmark's join: with the benchmark, never in
+  # the package.
+  defp erlc_paths(env) when env in [:dev, :test], do: ["test/benchmark"]
+  defp erlc_paths(_), do: []
 
   # "~> 3.11" is the requirement published. Only CI's lowest job sets
   # ECTO_REQUIREMENT ("~> 3.11.0"), to resolve the lowest Ecto supported while
