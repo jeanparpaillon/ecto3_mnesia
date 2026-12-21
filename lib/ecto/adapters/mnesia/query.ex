@@ -3,14 +3,14 @@ defmodule Ecto.Adapters.Mnesia.Query do
   This module is responsible for building a query out of an Ecto Query.
 
   Based on the complexity of the query, different translators can be used:
-  * `Ecto.Adapters.Mnesia.Query.Get` for simple `Repo.get` -like queries
-  * `Ecto.Adapters.Mnesia.Query.Qlc` for more complex ones
+  * `Ecto.Adapters.Mnesia.Query.MatchSpec` for a query on one table, without
+    a join
+  * `Ecto.Adapters.Mnesia.Query.Qlc` for the others
   """
   alias Ecto.Adapters.Mnesia
   alias Ecto.Adapters.Mnesia.Query
   alias Ecto.Adapters.Mnesia.Record
   alias Ecto.Adapters.Mnesia.Source
-  alias Ecto.Query.BooleanExpr
   alias Ecto.Query.QueryExpr
 
   defstruct original: nil,
@@ -20,23 +20,25 @@ defmodule Ecto.Adapters.Mnesia.Query do
             sort: nil,
             answers: nil,
             new_record: nil,
+            path: nil,
             cache: :nocache
 
+  # `query` reads the rows, `sort` orders them, `answers` cuts them by
+  # `offset` and `limit` and gives a tuple per row; QLC passes a query handle
+  # between them, Query.MatchSpec a list of records. `path` is how
+  # Query.MatchSpec reads, nil through QLC. Each function is nil until
+  # from_ecto_query/2 has set it.
   @type t :: %__MODULE__{
           original: Ecto.Query.t(),
           type: :all | :update_all | :delete_all,
-          sources: [Source.t()],
-          query: (params :: list() -> query_handle :: :qlc.query_handle()),
-          sort: (query_handle :: :qlc.query_handle() -> query_handle :: :qlc.query_handle()),
-          answers: (query_handle :: :qlc.query_handle(), context :: Keyword.t() -> list(tuple())),
-          new_record: (tuple(), list() -> tuple()),
+          sources: [Source.t()] | nil,
+          query: (params :: list() -> term()) | nil,
+          sort: (term() -> term()) | nil,
+          answers: (term(), params :: list() -> Enumerable.t()) | nil,
+          new_record: (tuple(), list() -> tuple()) | nil,
+          path: Query.MatchSpec.path() | nil,
           cache: :nocache | :cache
         }
-
-  defmodule ImplSelector do
-    @moduledoc false
-    defstruct single_pkey?: false, join_query?: false, pk_query?: false, pk: nil
-  end
 
   @callback query(select :: term(), joins :: term(), sources :: term()) ::
               {:cache | :nocache, (params :: term() -> term())}
@@ -47,27 +49,31 @@ defmodule Ecto.Adapters.Mnesia.Query do
   @spec from_ecto_query(type :: atom(), ecto_query :: Ecto.Query.t()) ::
           mnesia_query :: t()
   def from_ecto_query(type, %Ecto.Query{} = original) do
-    impl = select_impl(original)
+    query = set_sources(%Mnesia.Query{original: original, type: type, cache: :cache})
 
-    %Mnesia.Query{original: original, type: type, cache: :cache}
-    |> set_sources()
-    |> set_query(impl)
-    |> set_sort(impl)
-    |> set_answers(impl)
-    |> set_new_record()
-  end
+    case select_impl(query) do
+      Query.MatchSpec ->
+        [source] = query.sources
 
-  @doc false
-  def select_impl(original) do
-    %ImplSelector{}
-    |> single_pkey?(original)
-    |> join_query?(original)
-    |> pk_query?(original)
-    |> case do
-      %{single_pkey?: true, join_query?: false, pk_query?: true} -> Query.Get
-      _ -> Query.Qlc
+        query
+        |> Query.MatchSpec.build(source)
+        |> set_new_record()
+
+      Query.Qlc ->
+        query
+        |> set_query(Query.Qlc)
+        |> set_sort(Query.Qlc)
+        |> set_answers(Query.Qlc)
+        |> set_new_record()
     end
   end
+
+  # One source and no join: a match specification. QLC for the joins.
+  @doc false
+  def select_impl(%__MODULE__{sources: [_source], original: %Ecto.Query{joins: []}}),
+    do: Query.MatchSpec
+
+  def select_impl(%__MODULE__{}), do: Query.Qlc
 
   defp set_sources(%__MODULE__{original: original} = q) do
     %{q | sources: sources(original.sources)}
@@ -90,44 +96,6 @@ defmodule Ecto.Adapters.Mnesia.Query do
   defp set_new_record(%__MODULE__{original: original, sources: sources} = q) do
     %{q | new_record: new_record(Enum.at(sources, 0), original.updates)}
   end
-
-  # Query.Get reads with :mnesia.read/2: only when the primary key is the
-  # key of Mnesia, the first attribute.
-  defp single_pkey?(acc, %Ecto.Query{sources: {source}}) do
-    with [source] <- sources({source}),
-         %{primary_key: [pk], attributes: [pk | _]} <- source do
-      %{acc | single_pkey?: true, pk: pk}
-    else
-      _ ->
-        %{acc | single_pkey?: false}
-    end
-  end
-
-  defp single_pkey?(acc, _), do: %{acc | single_pkey?: false}
-
-  defp join_query?(acc, %Ecto.Query{select: %Ecto.Query.SelectExpr{fields: fields}}) do
-    Enum.any?(fields, fn
-      {{:., [type: :id], _}, [], []} -> true
-      _ -> false
-    end)
-    |> (&%{acc | join_query?: &1}).()
-  end
-
-  defp join_query?(acc, _), do: %{acc | join_query?: false}
-
-  defp pk_query?(%{pk: pk} = acc, %Ecto.Query{
-         wheres: [
-           %BooleanExpr{
-             expr:
-               {:==, [],
-                [{{:., [], [{:&, [], [_source_index]}, pk]}, [], []}, {:^, [], [_index]}]}
-           }
-         ]
-       }) do
-    %{acc | pk_query?: true}
-  end
-
-  defp pk_query?(acc, _), do: %{acc | pk_query?: false}
 
   defp sources(sources) do
     sources

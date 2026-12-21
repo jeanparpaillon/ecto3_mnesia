@@ -200,7 +200,9 @@ back between samples, untimed. A run is saved in
 A query with one source, the reads of `update/6` and `delete/4` included,
 becomes a match specification built in `prepare/2`: the head is the record
 pattern of the source, the guards come from the `wheres`, the body is the
-selected fields. A parameter is a placeholder in the guards, replaced at
+whole record. The rows are sorted, cut by `offset` and `limit`, then reduced
+to the selected fields, so that `order_by` may name a field that is not
+selected. A parameter is a placeholder in the guards, replaced at
 execution by `{:const, value}`, never by the bare value: a tuple or an atom
 such as `:"$1"` would be read as match-specification syntax. (The branch
 `matchspec`, 2021, substituted bare values and built the specification at
@@ -210,12 +212,13 @@ The access path is chosen in `prepare/2`, from the `wheres`:
 
 | `wheres` contain | execution |
 |---|---|
-| `==` on the key | `:mnesia.read/3`, then `:ets.match_spec_run/2` with the rest |
+| `==` or `in` on the key | `:mnesia.read/3` for each value, then `:ets.match_spec_run/2` with the rest |
 | `==` or `in` on an indexed attribute | `:mnesia.index_read/3` for each value, then `match_spec_run` |
 | anything else | `:mnesia.select/2` |
 
-This is the plan QLC itself makes with `=:=` (§3), without QLC. `Query.Get`
-becomes the first row of the table. `order_by`, `offset` and `limit` apply to
+Only a condition every row must meet chooses a path: one under an `or`, or
+an `or_where`, does not. This is the plan QLC itself makes with `=:=` (§3),
+without QLC. `Query.Get` is gone: it was the first row of the table. `order_by`, `offset` and `limit` apply to
 the resulting list, in Elixir, with no cursor process.
 
 ### 5.3 Joins

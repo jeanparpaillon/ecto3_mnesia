@@ -45,8 +45,10 @@ defmodule Ecto.Adapters.MnesiaErrorIntegrationTest do
   describe "a table that does not exist" do
     test "Repo.all raises" do
       error = assert_raise Mnesia.Error, fn -> Repo.all(MissingSchema) end
-      # Mnesia names the table, and what it was reading of it.
-      assert {:no_exists, {@missing, _}} = error.reason
+      # Mnesia names the table: alone from :mnesia.select/3, with what it
+      # was reading of it through QLC.
+      assert {:no_exists, table} = error.reason
+      assert table == @missing or match?({@missing, _}, table)
     end
 
     test "Repo.update_all raises" do

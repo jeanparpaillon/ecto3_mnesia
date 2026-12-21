@@ -144,9 +144,10 @@ defmodule Ecto.Adapters.Mnesia do
     [{length(rows), rows}]
   end
 
-  defp stream_rows(%Mnesia.Query{query: query, answers: answers}, params) do
+  defp stream_rows(%Mnesia.Query{query: query, sort: sort, answers: answers}, params) do
     case :mnesia.transaction(fn ->
            query.(params)
+           |> sort.()
            |> answers.(params)
            |> Enum.map(&Tuple.to_list(&1))
          end) do

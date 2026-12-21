@@ -83,6 +83,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/performance.md` against the same read or write by hand, prints Ecto's
   factor over it, and saves each run to compare with the next; `mix profile
   KIND` prints where one kind spends its time, per module
+* A query on one table, without a join, no longer goes through QLC: it is a
+  match specification built once, when Ecto prepares it. `==` or `in` on the
+  key reads by key, on an indexed field through the index, and anything else
+  selects; `Repo.get/2`, `Repo.get_by/2`, a preload, `update_all` and
+  `delete_all` included. `order_by` may name a field the query does not
+  select, and several fields
+* Fix: `or_where` on one table returns the rows that meet either condition,
+  where it required both
+* Fix: `Repo.stream/2` returns the rows in the order of the query's
+  `order_by`
 
 ### 0.3.0
 
