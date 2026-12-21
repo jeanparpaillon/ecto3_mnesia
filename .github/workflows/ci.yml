@@ -1,62 +1,184 @@
 name: Elixir CI
 
 on:
-    push:
-        branches: [ master ]
-    pull_request:
-        branches: [ master ]
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+  # A branch that is not proposed for merging, such as one that checks that
+  # CI fails on a warning: gh workflow run ci.yml --ref <branch>
+  workflow_dispatch:
 
 permissions:
-    contents: read
+  contents: read
+
+# CI proves the range 1.0 supports (docs/ecto-versions.md §3): the lowest and
+# the newest Ecto, Elixir and OTP, and the package built as a dependency.
+#
+# Every cache key holds the toolchain as well as what it caches depends on:
+# a build or a PLT of another OTP, Elixir or mix.exs is not reused as it is.
 
 jobs:
-    test:
-        runs-on: ubuntu-22.04
-        env:
-          MIX_ENV: test
-        steps:
-        - uses: actions/checkout@v4
-        - uses: erlef/setup-elixir@v1
-          with:
-            elixir-version: '1.16.2-otp-26'
-            otp-version: '26.2.3'
-        - uses: actions/cache@v4
-          id: mix-cache
-          with:
-              path: deps
-              key: ${{ runner.os }}-mix-${{ hashFiles(format('{0}{1}', github.workspace, '/mix.lock')) }}
-        - if: steps.mix-cache.outputs.cache-hit != 'true'
-          run: mix deps.get
-        - run: mix test
+  test:
+    name: test (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: lowest
+            otp: '25'
+            elixir: '1.15'
+            # mix.lock holds the newest Ecto. mix.exs reads the requirement
+            # from ECTO_REQUIREMENT, which only this job sets; the requirement
+            # published stays "~> 3.11".
+            ecto_requirement: '~> 3.11.0'
+            ecto_pattern: 'locked at 3\.11\.[0-9]+ \(ecto\)'
+          - name: newest
+            otp: '29'
+            elixir: '1.20'
+            ecto_requirement: '~> 3.11'
+            ecto_pattern: 'locked at 3\.15\.[0-9]+ \(ecto\)'
+    env:
+      MIX_ENV: test
+      ECTO_REQUIREMENT: ${{ matrix.ecto_requirement }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        id: beam
+        with:
+          otp-version: ${{ matrix.otp }}
+          elixir-version: ${{ matrix.elixir }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            deps
+            _build
+          key: ${{ runner.os }}-test-${{ matrix.name }}-otp${{ steps.beam.outputs.otp-version }}-elixir${{ steps.beam.outputs.elixir-version }}-${{ hashFiles('mix.lock') }}
+      - run: mix deps.get
+      # Ecto 3.11 requires decimal 2.x; the lock holds the newest of both.
+      - if: matrix.name == 'lowest'
+        run: mix deps.update ecto decimal
+      - run: mix compile --warnings-as-errors
+      - name: Ecto is the one this job proves
+        run: |
+          mix deps | tee deps.txt
+          grep -E '${{ matrix.ecto_pattern }}' deps.txt
+      - run: mix test
 
-    lint:
-        runs-on: ubuntu-22.04
-        steps:
-        - uses: actions/checkout@v4
-        - uses: erlef/setup-beam@v1
-          with:
-            elixir-version: '1.16.2-otp-26'
-            otp-version: '26.2.3'
-        - uses: erlef/setup-elixir@v1
-          with:
-            elixir-version: '1.16.2-otp-26'
-            otp-version: '26.2.3'
-        - uses: actions/cache@v4
-          id: mix-cache
-          with:
-              path: deps
-              key: ${{ runner.os }}-mix-${{ hashFiles(format('{0}{1}', github.workspace, '/mix.lock')) }}
-        - if: steps.mix-cache.outputs.cache-hit != 'true'
-          run: mix deps.get
-        - run: mix format --check-formatted
-        - run: mix credo --strict
-        - uses: actions/cache@v4
-          id: plt-cache
-          with:
-            path: priv/plts
-            key: ${{ runner.os }}-plts-${{ hashFiles(format('{0}{1}', github.workspace, '/mix.lock')) }}
-        - if: steps.plt-cache.outputs.cache-hit != 'true'
-          run: |
-            mkdir -p priv/plts
-            mix dialyzer --plt
-        - run: mix dialyzer --no-check --halt-exit-status
+  prod:
+    name: build in prod
+    runs-on: ubuntu-24.04
+    env:
+      MIX_ENV: prod
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        id: beam
+        with:
+          otp-version: '29'
+          elixir-version: '1.20'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            deps
+            _build
+          key: ${{ runner.os }}-prod-otp${{ steps.beam.outputs.otp-version }}-elixir${{ steps.beam.outputs.elixir-version }}-${{ hashFiles('mix.lock') }}
+      - run: mix deps.get --only prod
+      - run: mix compile --warnings-as-errors
+
+  dependent:
+    name: a new project depends on it
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ecto3_mnesia
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: '29'
+          elixir-version: '1.20'
+      # What an application gets: the adapter built as a dependency, beside
+      # the newest Ecto, with a repository and a schema that use it.
+      - name: Create the project
+        working-directory: ${{ runner.temp }}
+        run: |
+          mix new app
+          mkdir -p app/lib/app
+          cat > app/mix.exs <<'EOF'
+          defmodule App.MixProject do
+            use Mix.Project
+
+            def project do
+              [app: :app, version: "0.1.0", elixir: "~> 1.15", deps: deps()]
+            end
+
+            def application, do: [extra_applications: [:logger]]
+
+            defp deps do
+              [
+                {:ecto3_mnesia, path: System.fetch_env!("ADAPTER_PATH")},
+                {:ecto, "~> 3.15"}
+              ]
+            end
+          end
+          EOF
+          cat > app/lib/app/repo.ex <<'EOF'
+          defmodule App.Repo do
+            use Ecto.Repo, otp_app: :app, adapter: Ecto.Adapters.Mnesia
+          end
+          EOF
+          cat > app/lib/app/post.ex <<'EOF'
+          defmodule App.Post do
+            use Ecto.Schema
+
+            schema "posts" do
+              field(:title, :string)
+              timestamps()
+            end
+          end
+          EOF
+      - name: Build it
+        working-directory: ${{ runner.temp }}/app
+        env:
+          ADAPTER_PATH: ${{ github.workspace }}/ecto3_mnesia
+        run: |
+          mix deps.get
+          mix compile --warnings-as-errors
+          # The development tasks of the adapter do not reach the project.
+          if mix help | grep -E '^mix (benchmark|profile) '; then
+            echo "mix benchmark or mix profile reached a dependent project"
+            exit 1
+          fi
+
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        id: beam
+        with:
+          otp-version: '29'
+          elixir-version: '1.20'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            deps
+            _build
+          key: ${{ runner.os }}-lint-otp${{ steps.beam.outputs.otp-version }}-elixir${{ steps.beam.outputs.elixir-version }}-${{ hashFiles('mix.lock') }}
+      - run: mix deps.get
+      - run: mix format --check-formatted
+      - run: mix credo --strict
+      # The PLT depends on mix.exs too (plt_add_apps, extra_applications): a PLT
+      # restored from another key is updated by `mix dialyzer --plt`, never
+      # used as it is.
+      - uses: actions/cache@v4
+        with:
+          path: priv/plts
+          key: ${{ runner.os }}-plts-otp${{ steps.beam.outputs.otp-version }}-elixir${{ steps.beam.outputs.elixir-version }}-${{ hashFiles('mix.lock', 'mix.exs') }}
+          restore-keys: |
+            ${{ runner.os }}-plts-otp${{ steps.beam.outputs.otp-version }}-elixir${{ steps.beam.outputs.elixir-version }}-
+      - run: |
+          mkdir -p priv/plts
+          mix dialyzer --plt
+      - run: mix dialyzer

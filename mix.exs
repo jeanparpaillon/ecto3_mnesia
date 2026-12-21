@@ -44,9 +44,14 @@ defmodule EctoMnesia.MixProject do
   defp elixirc_paths(:dev), do: ["lib", "test/benchmark"]
   defp elixirc_paths(_), do: ["lib"]
 
+  # "~> 3.11" is the requirement published. Only CI's lowest job sets
+  # ECTO_REQUIREMENT ("~> 3.11.0"), to resolve the lowest Ecto supported while
+  # mix.lock holds the newest; see .github/workflows/ci.yml.
+  defp ecto_requirement, do: System.get_env("ECTO_REQUIREMENT", "~> 3.11")
+
   defp deps do
     [
-      {:ecto, "~> 3.11"},
+      {:ecto, ecto_requirement()},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.21", only: [:dev], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev], runtime: false},

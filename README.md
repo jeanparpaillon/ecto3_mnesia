@@ -41,12 +41,17 @@ Mnesia is Distributed Database Management System shipped with Erlang runtime. Be
 - [x] Create transactions
 - [x] Rollback transactions
 
-## Instalation
+## Installation
+
+Requires Ecto 3.11 or later, Elixir 1.15 or later and Erlang/OTP 25 or later.
+CI tests the lowest and the newest of each: Ecto 3.11 on Elixir 1.15 and OTP
+25, and Ecto 3.15 on Elixir 1.20 and OTP 29.
+
 You can include ecto3_mnesia in your dependencies as follow:
 ```
   defp deps do
     ...
-    {:ecto3_mnesia, "~> 0.2.0"},
+    {:ecto3_mnesia, "~> 0.3"},
     ...
   end
 ```

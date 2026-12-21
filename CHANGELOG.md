@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `Repo.delete_all/2`. `type/2` in a query is its inner expression
 * Fix: a query on a table that does not exist raises in the caller, where it
   killed the adapter's connection process
+* CI tests the lowest and the newest Ecto, Elixir and OTP supported (Ecto 3.11
+  on Elixir 1.15 and OTP 25, Ecto 3.15 on Elixir 1.20 and OTP 29), the build in
+  `:prod`, and a new project that depends on the adapter
 
 ### 0.3.0
 
