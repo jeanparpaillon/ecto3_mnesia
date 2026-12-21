@@ -1,5 +1,5 @@
 defmodule Ecto.Adapters.Mnesia.DocsTest do
-  # The pages a user reads say what the code does (docs/documentation.md §4).
+  # The pages a user reads say what the code does (docs/documentation.md §3).
   # Their Elixir is quoted from examples/blog, which CI compiles, migrates,
   # tests and rolls back: a block that is not there has not run. Their links
   # to this repository on GitHub name files that exist. ExDoc checks the
@@ -49,10 +49,25 @@ defmodule Ecto.Adapters.Mnesia.DocsTest do
     assert failures == [], Enum.join(failures, "\n")
   end
 
-  # The pages on HexDocs, and the rules for a coding agent once they exist.
+  # mix usage_rules.sync copies the whole file into the instructions of a
+  # project, which an agent reads at each start: a summary of the guides,
+  # never a copy of them (docs/documentation.md §3).
+  @usage_rules_lines 110
+
+  test "the rules for a coding agent stay short" do
+    lines =
+      Path.join(@root, "usage-rules.md")
+      |> File.read!()
+      |> String.trim_trailing()
+      |> String.split("\n")
+
+    assert length(lines) <= @usage_rules_lines,
+           "usage-rules.md has #{length(lines)} lines, at most #{@usage_rules_lines}: link the guides"
+  end
+
+  # The pages on HexDocs, and the rules for a coding agent.
   defp pages do
     [Path.join(@root, "README.md"), Path.join(@root, "usage-rules.md")]
-    |> Enum.filter(&File.exists?/1)
     |> Kernel.++(Path.wildcard(Path.join(@root, "guides/*.md")))
   end
 

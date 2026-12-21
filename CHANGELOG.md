@@ -176,6 +176,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   passes over and refuses; and "What Mnesia changes", records, values,
   nodes, transactions, how a query reads and what it costs, and what is not
   supported. The README is an introduction that points to them
+* `usage-rules.md`, in the package: the rules for a coding agent, which
+  [usage_rules](https://hexdocs.pm/usage_rules) copies into a project's
+  `AGENTS.md` (`mix usage_rules.sync`). The package lists its files: those
+  Hex takes by default, `priv` and `.formatter.exs` excepted, and the rules
 
 ### 0.3.0
 

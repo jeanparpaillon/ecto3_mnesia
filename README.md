@@ -47,6 +47,27 @@ the repository are those of `Ecto.Adapters.Mnesia`.
 - `Ecto.Adapters.Mnesia`: the options of the repository and of a table, and
   what every 1.x keeps.
 
+## With a coding agent
+
+The package holds `usage-rules.md`, a summary of the guides for a coding
+agent: what code written for an SQL adapter gets wrong on Mnesia.
+[usage_rules](https://hexdocs.pm/usage_rules) copies it into the `AGENTS.md`
+of your project, and leaves the rest of that file as it is. In `mix.exs`, a
+dependency, then an entry in `project/0`:
+
+<!-- not in examples/blog: the example has no coding agent, and syncs no rules -->
+```elixir
+{:usage_rules, "~> 1.3", only: :dev, runtime: false}
+```
+
+<!-- not in examples/blog: the example has no coding agent, and syncs no rules -->
+```elixir
+usage_rules: [file: "AGENTS.md", usage_rules: [:ecto3_mnesia]]
+```
+
+Then, and again after each update of ecto3_mnesia, `mix usage_rules.sync`
+shows what it is about to write, and asks; in a script, it needs `--yes`.
+
 ## Migrate to 0.3
 
 You can follow [these steps](guides/migrate_to_03.md) to migrate from 0.2 to 0.3 version as it provides some breaking changes.

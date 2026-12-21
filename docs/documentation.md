@@ -5,13 +5,14 @@ for the coding agent of a user, and how CI keeps all of it true. It is the
 design of feature
 [#13](https://github.com/jeanparpaillon/ecto3_mnesia/issues/13), part of the
 story [#9](https://github.com/jeanparpaillon/ecto3_mnesia/issues/9), milestone
-`v1 3: 1.0.0 on Hex`. It ends with the tasks of workstream 5.
+`v1 3: 1.0.0 on Hex`, done in workstream 5 (tasks 5.1 to 5.4).
 
-The code is read at commit `72bc061`, where task 4.1 has removed the old
-API. The guides describe the adapter once feature
+What the pages say of the code changes with it: a change that users see
+changes its guide in the same commit, and the tests of §3 fail when a page
+quotes code the example lacks. Feature
 [#12](https://github.com/jeanparpaillon/ecto3_mnesia/issues/12) (workstream
-4, [schema-changes.md](schema-changes.md)) is done, with `alter table` and
-unique indexes supported.
+4, [schema-changes.md](schema-changes.md)) adds to `guides/migrations.md`
+as each of its tasks lands.
 
 ## 1. Goal
 
@@ -32,35 +33,7 @@ the publishing of HexDocs, all in
 [#14](https://github.com/jeanparpaillon/ecto3_mnesia/issues/14).
 `guides/migrate_to_03.md` stays as it is until then.
 
-## 2. Today
-
-- **HexDocs** has the README as its main page and `guides/migrate_to_03.md`.
-  The moduledoc of `Ecto.Adapters.Mnesia` is one line, "Please find the
-  adapter documentation in README". The README installs `~> 0.3`, and
-  tells you to clone from GitLab to run the tests.
-- **Visible modules**: `Ecto.Adapters.Mnesia`, `.Error`, `.Constraint`,
-  `.Constraint.Proto`, `.Query` and `.Query.Qlc`. An application uses only
-  the adapter and `Error`; the rest is internal.
-  `Ecto.Adapters.Mnesia.next_id/2` is documented, but only `Record` calls
-  it. Every `Ecto.Adapter` callback is shown as "Callback implementation
-  for…".
-- **`mix docs` warns about 6 things** (ExDoc 0.31.2). In 4 of them, the
-  type or the moduledoc of `Query` names a hidden type or module
-  (`Source.t()`, `MatchSpec` and two of its types). In the other 2, the
-  README links to `docs/performance.md` and `examples/blog`, which are not
-  on HexDocs. ExDoc checks the relative links of extras to files, but not
-  links to GitHub.
-- **No `usage-rules.md`**, and no `files:` in the package, so the defaults of
-  Hex would leave it out.
-- **What users need is spread out.** Some of it is in the README:
-  "Migrations", "What works", "Known issues", "Query speed". Some is only in
-  the design documents, which are not published: the `:unsupported_ddl` switch
-  and the cost of each path are in the README, but the record names, the
-  waiting for tables at start, `nodes` and `timeout` are in
-  [migrations.md](migrations.md) §4 and in the code (`Config`, `Storage`).
-  Nothing says how to test an application: there is no SQL sandbox.
-
-## 3. Prior art
+## 2. Prior art
 
 - **ecto_sql's `Ecto.Adapters.Postgres`**: the moduledoc is the reference
   of the adapter. It has "Features", then "Options" grouped by kind
@@ -83,7 +56,7 @@ the publishing of HexDocs, all in
   ([CLAUDE.md](https://github.com/jeanparpaillon/erlang-dbus/blob/master/CLAUDE.md),
   "Conventions").
 
-## 4. Decisions
+## 3. Decisions
 
 - **Public in 1.0: `Ecto.Adapters.Mnesia` and `Ecto.Adapters.Mnesia.Error`.**
   Every other module has `@moduledoc false`: `Constraint`, `Constraint.Proto`,
@@ -153,7 +126,7 @@ the publishing of HexDocs, all in
   `master`. The same test fails when such a URL names a path that does not
   exist in the repository. External sites are not checked. CI runs
   `mix docs --warnings-as-errors`, in `:dev`, where ExDoc is.
-- **`usage-rules.md` is one file, of at most 100 lines, without
+- **`usage-rules.md` is one file, of at most 110 lines, without
   sub-rules.** The adapter has one topic. It says what an agent gets wrong
   when it assumes an SQL adapter:
   - no SQL, `fragment` or sandbox;
@@ -175,24 +148,25 @@ the publishing of HexDocs, all in
   1.3", only: :dev}` and `usage_rules: [file: "AGENTS.md", usage_rules:
   [:ecto3_mnesia]]`, syncs, and finds the first heading of our rules in
   `AGENTS.md`.
+- **`main: "readme"`.** Ecto's own main page is its module; this one
+  keeps the README, which GitHub shows too.
 - **The design documents keep the rationale.** Once the guides hold what
   users need, [migrations.md](migrations.md) loses the sentence that it
   "stays until the guide on migrations holds what users need". The
   sections that a guide repeats link to the guide.
 
-## 5. Design
+## 4. Design
 
-### 5.1 Public modules and CI
+### Public modules and CI
 
-`@moduledoc false` on the internal modules, and `@doc false` on the
-callbacks and `next_id/2`. Then `mix docs` gives no warning about types or
-modules. The moduledoc of `Ecto.Adapters.Mnesia` is written as §4 says:
+The internal modules have `@moduledoc false`, the callbacks and
+`next_id/2` `@doc false`, so that `mix docs` gives no warning about types or
+modules. The moduledoc of `Ecto.Adapters.Mnesia` is written as §3 says:
 options, table options, limitations, compatibility, with links to the
-guides that 5.2 and 5.3 write (left out until they exist, so that the build
-does not warn). In `mix.exs`, `docs/0` gains `groups_for_extras`, and ExDoc
-is required at `~> 0.40`. `--warnings-as-errors` arrived in ExDoc 0.36, and
-0.31 accepted the flag and ignored it, so a build there proved nothing. The
-lint job of CI runs `MIX_ENV=dev mix docs --warnings-as-errors`.
+guides. ExDoc is required at `~> 0.40`: `--warnings-as-errors` arrived in
+ExDoc 0.36, and 0.31 accepted the flag and ignored it, so a build there
+proved nothing. The lint job of CI runs
+`MIX_ENV=dev mix docs --warnings-as-errors`.
 
 The docs are built in `:dev`, where `test/benchmark` is compiled for
 `mix benchmark` and `mix profile`. `filter_modules` leaves out every module
@@ -201,71 +175,59 @@ whose source is there: none of them ships. ExDoc then warns about an inline
 `skip_code_autolink_to` does not cover a Mix task. A page names those tasks
 in a block of code, which ExDoc does not link.
 
-The README's broken links are fixed here, by GitHub URLs, so that CI is
-green from this task on.
-
-### 5.2 Getting started, and the test of the pages
+### Getting started, and the test of the pages
 
 `guides/getting-started.md` follows `examples/blog`, block by block:
+`mix.exs`, `config/config.exs`, `Blog.Repo`, `mix ecto.create`, the
+migrations, `Blog.Post` and `Blog.Comment`, an insert and a query with a
+preload, the tests.
 
-1. `mix.exs`;
-2. `config/config.exs`;
-3. `Blog.Repo`;
-4. `mix ecto.create`;
-5. the migrations;
-6. `Blog.Post` and `Blog.Comment`;
-7. an insert and a query with a preload;
-8. the tests.
+For that, the example has a Mnesia directory per environment, so that the
+tests never touch the records of `:dev`; a `test` alias that creates and
+migrates the directory of `:test` first, as Phoenix does for SQL; and a
+`setup` that cleans the rows of its tests. The alias would migrate again a
+version lost on its way to the disc, and hide it. So CI's `example` job
+checks with `mix ecto.migrations`, in a VM started after `mix ecto.migrate`,
+that every migration is up.
 
-The example gains what a reader needs and lacks today: a Mnesia directory
-per environment, so that the tests never touch the records of `:dev`; a
-`test` alias that creates and migrates the directory of `:test` first, as
-Phoenix does for SQL; and a `setup` that cleans the rows of its tests.
-The alias would migrate again a version lost on its way to the disc, and
-hide it. So CI's `example` job checks with `mix ecto.migrations`, in a VM
-started after `mix ecto.migrate`, that every migration is up.
+The README's dependency line asks for `~> 1.0`, the version this
+documentation describes and #14 publishes. `test/docs_test.exs` checks the
+code and the links of the pages (§3), in `mix test`, on both CI jobs.
 
-The README is cut to its introduction (§4). Its sections go:
+### Migrations and Mnesia
 
-- "Installation" to the guide;
-- "Migrations", "What works", "Known issues" and "Query speed" to the
-  guides of 5.3 (until then, they stay);
-- "Tests" (GitLab), replaced by a line on how to run them from GitHub.
+`guides/migrations.md` and `guides/mnesia.md` hold what the README listed:
+"Migrations", "What works", "Known issues" and "Query speed". The speed
+table keeps its date and its commit. `mix benchmark`, which needs a clone of
+the repository, is named with a GitHub URL to
+[performance.md](performance.md). The migrations guide says that dialyzer
+may warn in the application about `options:` given as a keyword list,
+because ecto_sql types it as a string; [migrations.md](migrations.md) §4
+leaves that to the guide.
 
-The dependency line asks for `~> 1.0`, the version this documentation
-describes and #14 publishes.
+The migrations guide was written before workstream 4 was done, by the
+maintainer's choice, and not once at its end. It describes the code of its
+day, with what is missing under "Not supported yet". Each task of
+workstream 4 updates it with what it adds
+([schema-changes.md](schema-changes.md) §4.6).
 
-`test/docs_test.exs` checks the code and the links of the pages (§4). It
-runs in `mix test`, like the rest, on both CI jobs.
+### `usage-rules.md`
 
-### 5.3 Migrations and Mnesia
+A summary of the guides for an agent, with no fact of its own. The
+package's `files:` lists it, with what Hex takes by default but `priv`,
+which holds nothing of the package and would ship the PLTs of a local
+`mix dialyzer`, and `.formatter.exs`, which exports nothing. Its limit is
+110 lines, not the 100 first guessed: under 100, a rule or a block of the
+example goes, and each one is a mistake that an agent makes on Mnesia.
 
-`guides/migrations.md` and `guides/mnesia.md`, as §4 lists them. They take
-the README sections that are left, and the moduledoc of the adapter links
-to them. The README's "Query speed" table moves into `guides/mnesia.md`,
-with its date and its commit. `mix benchmark`, which needs a clone of the
-repository, is named with a GitHub URL to
-[performance.md](performance.md).
+The `dependent` job of CI syncs it (§3). `usage_rules` 1.3 reads a path
+dependency as it reads one from Hex, so the job proves the sync on the
+checkout, not after a release. Without a terminal, `mix usage_rules.sync`
+asks for confirmation and crashes: the job gives it `--yes`, and the README
+says so. The README shows the two lines of `mix.exs`, exempted from the
+example, which has no coding agent.
 
-The plan made this task wait for workstream 4, so that the guide would
-describe `alter`, unique indexes and `on_delete` once. It was written
-before 4.3 to 4.6, at the user's choice: `guides/migrations.md` describes
-the code of its day, with unique indexes and with `alter`, constraints and
-`:cascade` under "Not supported yet". Each task of workstream 4 updates the
-guide with what it adds ([schema-changes.md](schema-changes.md) §4.6), and
-4.6 quotes its new migration there.
-
-The migrations guide says that dialyzer may warn in the application about
-`options:` given as a keyword list, because ecto_sql types it as a string.
-[migrations.md](migrations.md) §4 leaves that to this guide.
-
-### 5.4 `usage-rules.md`
-
-Written last, from the guides. It is a summary for an agent, and adds no new
-facts. The package's `files:` lists it. The `dependent` job of CI syncs it
-(§4). The CHANGELOG says that the rules exist.
-
-## 6. Model check
+## 5. Model check
 
 - **Ecto.** No callback changes. The doc attributes on `@impl` functions
   change nothing that Ecto reads. The pages link to Ecto's and ecto_sql's
@@ -284,45 +246,3 @@ facts. The package's `files:` lists it. The `dependent` job of CI syncs it
     length;
   - the `dependent` job fails when `AGENTS.md` lacks the rules.
 
-  If `usage_rules` does not read a path dependency (§8), the sync is proved
-  in the release workflow of #14 instead, on the package from Hex.
-
-## 7. Checks
-
-Each task passes what [migrations.md](migrations.md) §7 lists:
-
-- `mix compile --warnings-as-errors` with and without ecto_sql;
-- `mix test`, `mix format --check-formatted`, `mix credo --strict` and
-  `mix dialyzer`;
-- the example, and CI with its lowest job;
-- from 5.1 on, `MIX_ENV=dev mix docs --warnings-as-errors` too.
-
-Each task adds its lines to `CHANGELOG.md`. There is no link checker beside
-ExDoc and `test/docs_test.exs`, so the links of this page and of the other
-pages of `docs/` are checked by hand.
-
-## 8. Open questions
-
-- **Does `usage_rules` read a path dependency?** Its documentation shows
-  `deps/<package>/usage-rules.md`, and a path dependency is not copied
-  there. Task 5.4 tries it first. §6 says what happens if it does not.
-- **The 100 lines of `usage-rules.md`** is a guess from erlang-dbus's 150,
-  for a smaller API. Task 5.4 sets the number the test enforces.
-- **`main: "readme"`**, or the getting-started guide as the main page.
-  Ecto's own main page is its module. This plan keeps the README, which
-  GitHub shows too.
-
-## 9. Tasks
-
-Workstream 5, milestone `v1 3: 1.0.0 on Hex`, each one a sub-issue of #13.
-
-| Task | Outcome | Requires |
-|---|---|---|
-| 5.1 ([#35](https://github.com/jeanparpaillon/ecto3_mnesia/issues/35)) | HexDocs shows the adapter and its error alone, the adapter documents its options and what 1.x keeps, and CI builds the docs without a warning | 4.1 |
-| 5.2 ([#36](https://github.com/jeanparpaillon/ecto3_mnesia/issues/36)) | A reader gets a repository running from the getting-started guide, and the code and links of the pages are checked by a test | 5.1 |
-| 5.3 ([#37](https://github.com/jeanparpaillon/ecto3_mnesia/issues/37)) | The guides on migrations and on what Mnesia changes hold what the README listed, and the README is an introduction | 5.2, 4.6 |
-| 5.4 ([#38](https://github.com/jeanparpaillon/ecto3_mnesia/issues/38)) | `usage-rules.md` is in the package, its code is from the example, and a new project syncs it | 5.3 |
-
-5.1 comes after 4.1, which removed the modules of the old API, so that
-none of them is hidden or documented for nothing. 5.2 can run beside the
-rest of workstream 4. A skill for the workstream comes with the issues.

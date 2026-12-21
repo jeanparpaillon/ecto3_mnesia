@@ -75,6 +75,9 @@ defmodule EctoMnesia.MixProject do
     %{
       name: "ecto3_mnesia",
       licenses: ["MIT"],
+      # Hex's defaults, and the rules that `mix usage_rules.sync` copies
+      # into a project's agent instructions, from the root of the package.
+      files: ~w(lib mix.exs README.md LICENSE.md CHANGELOG.md usage-rules.md),
       links: %{
         "Gitlab" => "https://gitlab.com/patatoid/ecto3_mnesia"
       }
@@ -103,8 +106,7 @@ defmodule EctoMnesia.MixProject do
         "guides/mnesia.md",
         "guides/migrate_to_03.md"
       ],
-      # The guides of docs/documentation.md join "Guides" as they are
-      # written.
+      # The guides of docs/documentation.md §3, then the upgrades.
       groups_for_extras: [
         Guides: ["guides/getting-started.md", "guides/migrations.md", "guides/mnesia.md"],
         Upgrading: ["guides/migrate_to_03.md"]
