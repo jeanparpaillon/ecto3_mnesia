@@ -1,13 +1,20 @@
 defmodule BlogTest do
-  # The tables are those `mix ecto.migrate` made, in another VM: this one
-  # started after it, and its repository waited for them to be loaded.
-  use ExUnit.Case
+  # There is no sandbox: the tests share the tables, so they run one at a
+  # time (async: false), and each starts from empty tables.
+  use ExUnit.Case, async: false
 
   import Ecto.Query, only: [from: 2]
 
   alias Blog.Comment
   alias Blog.Post
   alias Blog.Repo
+
+  setup do
+    # The comments first, then the posts they reference.
+    Repo.delete_all(Comment)
+    Repo.delete_all(Post)
+    :ok
+  end
 
   test "a post and its comments are inserted, read, updated and deleted" do
     {:ok, post} = %Post{} |> Post.changeset(%{title: "Hello", body: "On Mnesia"}) |> Repo.insert()

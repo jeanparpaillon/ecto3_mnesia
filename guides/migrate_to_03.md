@@ -8,6 +8,7 @@ In order to migrate from O.2 to 0.3, you can run this following script, it will 
 The tables themselves are no longer created with `mix mnesia.migrate`, which
 is gone: see "From the old API" in the README.
 
+<!-- not in examples/blog: a script for the data of 0.2, which the example never had -->
 ```elixir
 defmodule Burellixyz.Ecto3MnesiaFrom022To030 do
   @naive_datetime_attributes [:inserted_at, :updated_at]

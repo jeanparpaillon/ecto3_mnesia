@@ -8,9 +8,9 @@ config :blog, Blog.Repo,
   # migration.
   unsupported_ddl: :warn
 
-# One directory for every environment: `mix ecto.migrate` runs in :dev, and
-# `mix test`, in :test, reads the tables it made.
-config :mnesia, dir: ~c"#{Path.expand("../_build/mnesia", __DIR__)}"
+# A directory of Mnesia for each environment, so that the tests never touch
+# the records of :dev.
+config :mnesia, dir: ~c"#{Path.expand("../_build/mnesia/#{config_env()}", __DIR__)}"
 
 # The adapter logs each query at :debug.
 config :logger, level: :info

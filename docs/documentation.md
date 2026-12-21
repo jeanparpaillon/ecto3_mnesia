@@ -142,7 +142,10 @@ the publishing of HexDocs, all in
   another, ignoring indentation, in a file of `examples/blog`. CI already
   compiles, migrates, tests and rolls back the example, so the code of the
   pages runs. Code that must not run, such as a migration that raises, is in
-  a block with another language, `text`. The example grows to cover what
+  a block with another language, `text`. A block that is right but cannot be
+  in the example, such as the dependency line, which the example writes as
+  a path, follows a line `<!-- not in examples/blog: <reason> -->`, hidden on
+  HexDocs: the test skips it, and fails on an empty reason. The example grows to cover what
   the guides show.
 - **Links.** A published page links to another published page or file with a
   relative link, which ExDoc checks. It links to a file that is not
@@ -214,9 +217,13 @@ green from this task on.
 7. an insert and a query with a preload;
 8. the tests.
 
-The example gains what a reader needs and lacks today: the comment that
-explains the Mnesia directory per environment, and a `setup` that cleans the
-rows of its tests.
+The example gains what a reader needs and lacks today: a Mnesia directory
+per environment, so that the tests never touch the records of `:dev`; a
+`test` alias that creates and migrates the directory of `:test` first, as
+Phoenix does for SQL; and a `setup` that cleans the rows of its tests.
+The alias would migrate again a version lost on its way to the disc, and
+hide it. So CI's `example` job checks with `mix ecto.migrations`, in a VM
+started after `mix ecto.migrate`, that every migration is up.
 
 The README is cut to its introduction (§4). Its sections go:
 
@@ -224,6 +231,9 @@ The README is cut to its introduction (§4). Its sections go:
 - "Migrations", "What works", "Known issues" and "Query speed" to the
   guides of 5.3 (until then, they stay);
 - "Tests" (GitLab), replaced by a line on how to run them from GitHub.
+
+The dependency line asks for `~> 1.0`, the version this documentation
+describes and #14 publishes.
 
 `test/docs_test.exs` checks the code and the links of the pages (§4). It
 runs in `mix test`, like the rest, on both CI jobs.

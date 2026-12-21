@@ -82,38 +82,31 @@ mix benchmark get.id join     # some of them
 [`docs/performance.md`](https://github.com/jeanparpaillon/ecto3_mnesia/blob/master/docs/performance.md) says how each query is run,
 and why.
 
-## Installation
+## Getting started
 
 Requires Ecto 3.11 or later, Elixir 1.15 or later and Erlang/OTP 25 or later.
 CI tests the lowest and the newest of each: Ecto 3.11 on Elixir 1.15 and OTP
 25, and Ecto 3.15 on Elixir 1.20 and OTP 29.
 
-You can include ecto3_mnesia in your dependencies as follow:
-```
+<!-- not in examples/blog: the example depends on the adapter of its repository by path -->
+```elixir
   defp deps do
-    ...
-    {:ecto3_mnesia, "~> 0.3"},
-    ...
+    [
+      {:ecto3_mnesia, "~> 1.0"},
+      {:ecto, "~> 3.15"},
+      {:ecto_sql, "~> 3.15"}
+    ]
   end
 ```
-Then configure your application repository to use Mnesia adapter as follow:
-```
-# ./lib/my_app/repo.ex
-defmodule MyApp.Repo do
-  use Ecto.Repo,
-    otp_app: :my_app,
-    adapter: Ecto.Adapters.Mnesia
-end
-```
+
+[Getting started](guides/getting-started.md) goes from `mix new` to a
+repository that migrates, writes, reads and is tested, and the options of
+the repository are those of `Ecto.Adapters.Mnesia`.
 
 ## Migrations
 
 `mix ecto.create`, `mix ecto.migrate` and `mix ecto.rollback` run on Mnesia, as
-on any ecto_sql adapter. The application depends on ecto_sql itself:
-
-```elixir
-{:ecto_sql, "~> 3.11"}
-```
+on any ecto_sql adapter, and the application depends on ecto_sql itself.
 
 [`examples/blog`](https://github.com/jeanparpaillon/ecto3_mnesia/tree/master/examples/blog) is an application that does it, and CI runs
 it on every push. Its migrations:
@@ -131,7 +124,9 @@ defmodule Blog.Repo.Migrations.CreatePosts do
     end
   end
 end
+```
 
+```elixir
 defmodule Blog.Repo.Migrations.CreateComments do
   use Ecto.Migration
 
@@ -208,6 +203,7 @@ that created its tables with them writes a migration per table, with
 `create_if_not_exists`, which leaves a table that exists as it is, its
 records included:
 
+<!-- not in examples/blog: the upgrade of an application made with the old API, which the example never used -->
 ```elixir
 defmodule MyApp.Repo.Migrations.CreatePosts do
   use Ecto.Migration
@@ -228,12 +224,12 @@ stored are converted when the repository starts, and checked as those of
 `Ecto.Adapters.Mnesia.Error` with `{:no_exists, table}`.
 
 ## Tests
-You can run the tests as any mix package running
-```
-git clone https://gitlab.com/patatoid/ecto3_mnesia.git
+
+```sh
+git clone https://github.com/jeanparpaillon/ecto3_mnesia.git
 cd ecto3_mnesia
 mix deps.get
-mix test --trace
+mix test
 ```
 
 ## Thanks

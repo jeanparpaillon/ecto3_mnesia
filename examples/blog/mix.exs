@@ -7,7 +7,8 @@ defmodule Blog.MixProject do
       version: "0.1.0",
       elixir: "~> 1.15",
       start_permanent: Mix.env() == :prod,
-      deps: deps()
+      deps: deps(),
+      aliases: aliases()
     ]
   end
 
@@ -24,5 +25,10 @@ defmodule Blog.MixProject do
       # Migrations: an application that runs them depends on ecto_sql.
       {:ecto_sql, "~> 3.15"}
     ]
+  end
+
+  # The tests run on the directory of :test, created and migrated first.
+  defp aliases do
+    [test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"]]
   end
 end

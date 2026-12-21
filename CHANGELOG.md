@@ -133,6 +133,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Query` and `Query.Qlc` are internal, and no longer documented; so are the
   callbacks Ecto calls, and `next_id/2`
 * The docs build without a warning, in CI
+* A guide, "Getting started", goes from `mix new` to a repository that
+  migrates, writes, reads and is tested. The README points to it, and runs
+  the tests from GitHub
+* The Elixir of the README and of the guides is quoted from `examples/blog`,
+  and their links to this repository on GitHub name files that exist: a test
+  checks both
 
 ### 0.3.0
 

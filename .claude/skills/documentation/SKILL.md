@@ -43,7 +43,10 @@ the plan** once a task is merged.
   and "What Mnesia changes". The README is an introduction and stays the
   main page.
 - Every ```` ```elixir ```` block of a published page is quoted from
-  `examples/blog`. Code that must not run goes in a `text` block.
+  `examples/blog`. Code that must not run goes in a `text` block. A block
+  that cannot be there, such as the dependency line, follows
+  `<!-- not in examples/blog: <reason> -->`. Use it only when the example
+  cannot hold the code.
 - `usage-rules.md`: one file, no sub-rules, a summary of the guides with no
   fact of its own.
 - Out: the upgrade guide from 0.3, the package links and publishing (#14).
