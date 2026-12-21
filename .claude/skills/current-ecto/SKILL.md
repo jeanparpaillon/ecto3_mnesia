@@ -1,6 +1,6 @@
 ---
 name: current-ecto
-description: Use when working on a workstream 1 task (Current Ecto) in ecto3_mnesia - the Ecto requirement ~> 3.11 and Elixir ~> 1.15, compiling the package as a dependency (mix benchmark and mix profile out of lib/, credo and Benchee dev-only), nil in the loaders and dumpers of Ecto.Adapters.Mnesia.Type, Ecto.Query.ByExpr in Qlc.sort/3 and has_many preloads, Ecto.Adapter.Schema.delete/5 with returning (issue #8), x in ^list in Qlc, aborted Mnesia transactions that become empty results or stale errors, Ecto.Adapters.Mnesia.Error, and the CI matrix of the lowest and newest Ecto/Elixir/OTP. Tasks 1.1 to 1.4, feature #10.
+description: Use when working on a workstream 1 task (Current Ecto) in ecto3_mnesia - the Ecto requirement ~> 3.11 and Elixir ~> 1.15, compiling the package as a dependency (mix benchmark and mix profile out of lib/, credo and Benchee dev-only), nil in the loaders and dumpers of Ecto.Adapters.Mnesia.Type, Ecto.Query.ByExpr in Qlc.sort/3 and has_many preloads, Ecto.Adapter.Schema.delete/5 with returning (issue #8), x in ^list in Qlc, aborted Mnesia transactions that become empty results or stale errors, Ecto.Adapters.Mnesia.Error, the cap of 10 rows of a query without a limit in Qlc.answers/2 (Repo.all, update_all, delete_all) and Repo.stream/2 failing in stream/5, and the CI matrix of the lowest and newest Ecto/Elixir/OTP. Tasks 1.1 to 1.5, feature #10.
 ---
 
 # Workstream 1 — Current Ecto
@@ -20,7 +20,8 @@ cannot run raises. Feature
 | The callbacks | `deps/ecto/lib/ecto/adapter*.ex` of the Ecto in the lock, and its `CHANGELOG.md`, sections "Adapter changes" |
 
 Tasks: 1.1 (compiles as a dependency), 1.2 (suite on Ecto 3.11 and 3.15,
-closes #8), 1.3 (failures raise), 1.4 (CI). Whether one is open or done, ask
+closes #8), 1.3 (failures raise), 1.4 (CI), 1.5 (every row, not 10; `Repo.stream/2`).
+Whether one is open or done, ask
 `gh`; this file never says. **The code wins over the plan** once a task is
 merged.
 
@@ -50,6 +51,9 @@ merged.
   calling 1.2 or 1.3 done, run the suite on Ecto 3.11 too: change the
   requirement and `mix deps.update ecto` on a copy, or with the change
   reverted before the commit.
+- **A test with 10 rows or fewer proves nothing about a query without a
+  limit.** Until 1.5 is merged, such a query stops at 10, and `update_all`
+  and `delete_all` touch at most 10 rows. Insert more than 10 and count.
 - **An empty result is not a pass.** Until 1.3 is merged, an exception in a
   query reads as `[]`: a test that expects no rows proves nothing about a
   query that crashed. Prefer asserting on rows that must be there.
@@ -66,7 +70,8 @@ merged.
 
 ## Order and checks
 
-1.1 and 1.2 in parallel, then 1.3 (after 1.2), and 1.4 (after 1.1 and 1.2).
+1.1, 1.2 and 1.5 in parallel, then 1.3 (after 1.2), and 1.4 (after 1.1 and
+1.2). 1.3 and 1.5 both change `stream/5`: the second rebases.
 Each task adds its line to `CHANGELOG.md`.
 
 Before a task is done, on the newest toolchain: `mix compile

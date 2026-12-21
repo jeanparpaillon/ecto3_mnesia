@@ -61,6 +61,14 @@ Found on the way:
   which for an empty list counts *up* and binds two unrelated parameters.
 - Branches for Ecto before 3.6 (`insert_all/7`) and Elixir before 1.11
   (copies of `Time` functions in `type.ex`) are dead under the new minimums.
+- **A query without a limit stops after 10 rows**, on every Ecto: a missing
+  limit is taken as 10 in `Qlc.answers/2`
+  ([qlc.ex](https://github.com/jeanparpaillon/ecto3_mnesia/blob/44d43d9549ebba4014cf7d29d3affdb8ae5f1fcb/lib/ecto/adapters/mnesia/query/qlc.ex#L126)).
+  On 25 rows, `Repo.all/1` returns 10, and `update_all` and `delete_all`
+  each touch 10 and leave 15. No test has more than 10 rows. Found while
+  measuring #7 ([performance.md](performance.md) §3).
+- `Repo.stream/2` always fails: `stream/5` matches only `{:nocache, _}`, and
+  `prepare/2` always answers `:cache`.
 
 ## 3. Decisions
 
@@ -115,6 +123,14 @@ The parameters are bound in order with an explicit step; an empty list is a
 condition that is always false. Test: `where: x.id in ^[]` returns nothing,
 `where: x.id in ^[a, b]` returns both.
 
+### Every row
+
+No `limit` means every answer; `offset` alone skips and returns the rest.
+`stream/5` takes the three shapes `execute/5` takes. Tests run on more rows
+than the old cap and count them: `all`, `offset` alone, `update_all` then a
+read, `delete_all` then the table's size, `stream` in a transaction. Speed
+is not the point here: workstream 3 replaces this path (#7).
+
 ### Errors
 
 One function, beside `tc_tx/1`, reads the result of a transaction and either
@@ -159,8 +175,10 @@ Workstream 1 — Current Ecto, repository ecto3_mnesia.
 | 1.2 | The suite passes on Ecto 3.11 and 3.15: requirement `~> 3.11`, Elixir `~> 1.15`; `nil` in loaders and dumpers, `ByExpr` in sorts, `delete/5` with `returning` (closes #8), `in ^list` with an explicit step; dead branches and warnings removed | none |
 | 1.3 | A query or write the adapter cannot run raises: aborted transactions are no longer empty results or stale errors; `Ecto.Adapters.Mnesia.Error` | 1.2 |
 | 1.4 | CI proves the range: lowest and newest toolchains, a build as a dependency, a new project on the newest Ecto; README requirements | 1.1, 1.2 |
+| 1.5 | A query without a limit reads, updates and deletes every row, not 10; `Repo.stream/2` works | none |
 
-1.1 and 1.2 can run in parallel. Each task adds its line to the CHANGELOG.
+1.1, 1.2 and 1.5 can run in parallel; 1.3 and 1.5 both change `stream/5`,
+and the second rebases. Each task adds its line to the CHANGELOG.
 
 The feature is done when the CI of 1.4 is green: the suite passes on Ecto
 3.11 and 3.15, and a project on Ecto 3.15 builds with ecto3_mnesia from the
