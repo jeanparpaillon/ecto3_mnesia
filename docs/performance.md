@@ -58,6 +58,23 @@ timestamps) and the Mnesia transaction both sides pay. Unprofiled, Ecto adds
 **~5 µs per query**: a fixed cost the adapter cannot remove, and the floor of
 every factor below.
 
+Measured by 3.6: Ecto also loads each row, **~2 µs a row** for the schema of
+the benchmark (`Ecto.Type`, the timestamps), where the reference's
+`Record.to_schema/2` takes 0.26 µs. Of the 57 µs of an `in ^list` of 10
+values on an indexed field, unprofiled: Ecto's planner 2.4, the adapter's
+`prepare/2` 3.4, its read in the transaction 31.5 (the reference's is 27.3),
+and Ecto loading the 10 rows ~20.
+
+### A query that Ecto does not cache is prepared at each execution
+
+Ecto does not cache a query with `in ^list`: its SQL depends on the length
+of the list, and the planner marks it so
+([`Ecto.Query.Planner.cast_and_merge_params/5`](https://github.com/elixir-ecto/ecto/blob/v3.15.0/lib/ecto/query/planner.ex#L1106-L1126)).
+`prepare/2` then runs at each execution, a preload's `in ^ids` included: a
+trace counts one call per execution, none for `Repo.get_by`. It took 7.8 µs
+after 3.4, of which 3.9 in `Source.new/1`, which built the Erlang variables
+that only QLC reads, and 2.9 in `Query.MatchSpec.build/1`; 3.4 µs after 3.6.
+
 ### Through QLC: the query is interpreted at every execution
 
 `prepare/2` is cached by Ecto and runs once. But the function it returns,
@@ -153,6 +170,8 @@ read one record by its key.
   "today" is `mix benchmark` after 3.1, Ecto 3.15.0 on OTP 29.0.3, 1000 rows,
   the kinds of §5.1. The floors of the first three rows are from §2; by key,
   Ecto still adds 5 µs to the reference's 9.7. No target is below its floor.
+  `in ^list` and `order_by` + `limit` return 10 rows: with Ecto's ~2 µs a
+  row (§3), their floor is about ×1.7 and ×1.2, measured by 3.6.
 - **Decided — writes are in scope.** `Repo.update` and `Repo.delete` are not
   queries, but the cause and the fix are the same (§5.2).
 - **Decided — joins (§5.3):** in Elixir, over the reads of §5.2. 3.1
@@ -167,7 +186,10 @@ One scenario per kind of §4's table, each beside its hand-written Mnesia
 equivalent, on the same data. It prints the factor of each kind, Ecto over
 Mnesia, and keeps its run: Benchee's `save:` with a tag (the commit), and
 `load:` to compare a run with a kept one. The HTML formatter does not open a
-browser.
+browser. A kind through Ecto and its reference run one after the other,
+so that the two are measured in the same state of the VM: run as a map of
+jobs, every kind through Ecto ran first, and a query of 10 rows read ×1.8
+alone and up to ×2.5 among the others (3.6).
 
 Fixed on the way: the scenario `ecto.get.string.idx` runs
 `Queries.ecto_get_int_idx/1`
@@ -271,7 +293,8 @@ Workstream 3 — Query speed, repository ecto3_mnesia.
 | 3.2 | Single-source queries are match specifications built in `prepare/2`, using the key or an index when the `wheres` allow it; no `erl_eval`, no cursor | 3.1, 1.3, 2.1 |
 | 3.3 | `Repo.update`, `Repo.delete`, `update_all` and `delete_all` read through 3.2: no parse transform at run time | 3.2 |
 | 3.4 | Joins within their target, by the design 3.1 decides (§5.3) | 3.1 |
-| 3.5 | The README states the factor of each kind, measured; the known issue about QLC is removed | 3.2, 3.3, 3.4 |
+| 3.5 | The README states the factor of each kind, measured; the known issue about QLC is removed | 3.2, 3.3, 3.4, 3.6 |
+| 3.6 | A query that Ecto does not cache, `in ^list`, is prepared in a few µs; `mix benchmark` runs each kind beside its reference | 3.4 |
 
 3.2 builds on the record layout and the source of task 2.1 of workstream 2,
 Migrations ([migrations.md](migrations.md)). 3.4 can run beside 3.2 and 3.3. The feature is done when `mix benchmark`, on

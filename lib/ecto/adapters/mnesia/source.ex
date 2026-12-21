@@ -51,7 +51,6 @@ defmodule Ecto.Adapters.Mnesia.Source do
     |> build_default()
     |> build_match_all()
     |> build_source_field()
-    |> build_erl_vars()
   end
 
   def new(%{schema: schema} = meta) do
@@ -86,6 +85,23 @@ defmodule Ecto.Adapters.Mnesia.Source do
     end)
   end
 
+  @doc """
+  The source with the Erlang variable of each attribute, which only a query
+  through QLC reads (`qlc_attributes_pattern/1`, `to_erl_var/2`).
+  """
+  @spec with_erl_vars(t()) :: t()
+  def with_erl_vars(%{attributes: attributes} = source) do
+    {p, refix} = source |> erl_prefix() |> String.split_at(1)
+    prefix = String.capitalize(p) <> refix
+
+    erl_vars =
+      Enum.reduce(attributes, %{}, fn attr, acc ->
+        Map.put(acc, attr, String.to_atom(prefix <> "_" <> to_string(attr)))
+      end)
+
+    %{source | schema_erl_prefix: prefix, erl_vars: erl_vars}
+  end
+
   @doc false
   def qlc_attributes_pattern(%{erl_vars: erl_vars} = source) do
     Enum.map(source.attributes, &{:var, 1, erl_vars[&1]})
@@ -107,18 +123,6 @@ defmodule Ecto.Adapters.Mnesia.Source do
   ###
   ### Priv
   ###
-  defp build_erl_vars(%{attributes: attributes} = source) do
-    {p, refix} = source |> erl_prefix() |> String.split_at(1)
-    prefix = String.capitalize(p) <> refix
-
-    erl_vars =
-      Enum.reduce(attributes, %{}, fn attr, acc ->
-        Map.put(acc, attr, String.to_atom(prefix <> "_" <> to_string(attr)))
-      end)
-
-    %{source | schema_erl_prefix: prefix, erl_vars: erl_vars}
-  end
-
   defp erl_prefix(%{schema: nil, table: table}), do: to_string(table)
   defp erl_prefix(%{schema: schema}), do: to_string(schema)
 

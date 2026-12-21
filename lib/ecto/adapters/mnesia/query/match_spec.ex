@@ -47,7 +47,13 @@ defmodule Ecto.Adapters.Mnesia.Query.MatchSpec do
   @doc "Sets the query, the sort and the answers of `query`."
   @spec build(Query.t()) :: Query.t()
   def build(%Query{original: original, sources: sources} = query) do
-    context = %{sources: List.to_tuple(sources), query: original, single?: length(sources) == 1}
+    context = %{
+      sources: List.to_tuple(sources),
+      offsets: offsets(sources),
+      query: original,
+      single?: length(sources) == 1
+    }
+
     joins = Enum.map(original.joins, &join(&1, context))
     expr = where_expr(original.wheres)
     first = first_source_expr(expr, context)
@@ -215,17 +221,25 @@ defmodule Ecto.Adapters.Mnesia.Query.MatchSpec do
 
   defp operand(expr, context), do: unsupported!(expr, context)
 
-  # The variables of a row are numbered across its sources, in their order.
-  defp var(%{sources: sources}, index, attribute) do
-    offset =
-      sources
-      |> Tuple.to_list()
-      |> Enum.take(index)
-      |> Enum.map(&length(&1.attributes))
-      |> Enum.sum()
-
-    :"$#{offset + position!(elem(sources, index), attribute)}"
+  # The variables of a row are numbered across its sources, in their order:
+  # those of a source start after the attributes of the sources before it.
+  defp offsets(sources) do
+    sources
+    |> Enum.map_reduce(0, fn source, offset -> {offset, offset + length(source.attributes)} end)
+    |> elem(0)
+    |> List.to_tuple()
   end
+
+  defp var(%{sources: sources, offsets: offsets}, index, attribute),
+    do: match_var(elem(offsets, index) + position!(elem(sources, index), attribute))
+
+  # A query of any table is prepared again at each execution when Ecto does
+  # not cache it, as with `in ^list` (docs/performance.md §3): the variables
+  # are not made from strings each time.
+  @match_vars List.to_tuple(for i <- 1..255, do: :"$#{i}")
+
+  defp match_var(n) when n <= tuple_size(@match_vars), do: elem(@match_vars, n - 1)
+  defp match_var(n), do: :"$#{n}"
 
   defp head(context, index) do
     source = elem(context.sources, index)

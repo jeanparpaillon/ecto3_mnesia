@@ -47,7 +47,7 @@ defmodule Mix.Tasks.Benchmark do
     Benchmark.setup!(@base_dir, rows)
 
     try do
-      suite = Benchee.run(jobs(kinds, batch), benchee_options(options))
+      suite = run_paired(jobs(kinds, batch), benchee_options(options))
       print_factors(suite, kinds, batch_size)
     after
       Benchmark.cleanup()
@@ -57,14 +57,28 @@ defmodule Mix.Tasks.Benchmark do
   # "ecto.<kind>" beside "<reference>.<kind>", the names Benchee keeps in a
   # saved run, and which print_factors/3 pairs.
   defp jobs(kinds, batch) do
-    kinds
-    |> Enum.flat_map(fn kind ->
+    Enum.flat_map(kinds, fn kind ->
       [
         {"ecto.#{kind.name}", Benchmark.job(kind, kind.ecto, batch)},
         {"#{kind.reference}.#{kind.name}", Benchmark.job(kind, kind.mnesia, batch)}
       ]
     end)
-    |> Map.new()
+  end
+
+  # Benchee.run/2, with the jobs run in the order given: a kind through Ecto
+  # then its reference. From a map, every job through Ecto ran first and the
+  # references after them, minutes later and in another state of the VM: a
+  # query of 10 rows read ×1.8 alone and up to ×2.5 among the others.
+  defp run_paired(jobs, options) do
+    suite = options |> Benchee.init() |> Benchee.system()
+
+    jobs
+    |> Enum.reduce(suite, fn {name, job}, suite -> Benchee.benchmark(suite, name, job) end)
+    |> Benchee.collect()
+    |> Benchee.statistics()
+    |> Benchee.load()
+    |> Benchee.relative_statistics()
+    |> Benchee.Formatter.output()
   end
 
   defp benchee_options(options) do

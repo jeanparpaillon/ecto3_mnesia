@@ -100,6 +100,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   through an index when its `on` is an equality on that field, else from a
   map of the table built once per query. A join no longer interprets its
   condition for every pair of records
+* A query that Ecto does not cache, such as `in ^list` and the query of a
+  preload, is prepared in about half the time: Ecto prepares it at each
+  execution
 
 ### 0.3.0
 

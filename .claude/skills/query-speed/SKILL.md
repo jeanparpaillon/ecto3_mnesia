@@ -20,7 +20,8 @@ written with Mnesia, and `mix benchmark` shows it. Feature
 | What workstreams 1 and 2 change under it | `docs/ecto-versions.md`, the `current-ecto` skill; `docs/migrations.md` |
 
 Tasks: 3.1 (benchmark), 3.2 (single source as match specifications), 3.3
-(updates and deletes), 3.4 (joins), 3.5 (README). Whether one is open or
+(updates and deletes), 3.4 (joins), 3.6 (`prepare/2` of the queries Ecto
+does not cache, the benchmark paired), 3.5 (README). Whether one is open or
 done, ask `gh`; this file never says. **The code wins over the plan** once a
 task is merged.
 
@@ -52,6 +53,15 @@ task is merged.
 - **Ecto caches `prepare/2`, not what `execute/5` does.** Work moved into
   the function `prepare/2` returns still runs at each execution: profile
   `execute`, not only `prepare`.
+- **Ecto does not cache a query with `in ^list`**, a preload's included:
+  `prepare/2` runs at each execution, and its cost is the query's. So does
+  `Source.new/1`, which every query and every write calls.
+- **A measure that keeps its results measures the garbage collector.** A
+  loop of `:timer.tc` that built a list of 20 000 prepared queries read
+  24 µs for a `prepare/2` of 7.8. Discard each result (`Enum.each`).
+- **Cap the memory of a profiling run.** `tprof` over many calls, their
+  results kept, took the machine into the OOM killer, which killed the
+  editor: `systemd-run --user --scope -p MemoryMax=2G -p MemorySwapMax=0 mix …`.
 - **`update/6` and `delete/4` are outside Ecto's cache.** They build their
   read at each call; whatever they build must be cheap data.
 - **10 rows prove nothing.** Before 1.5 a query without a limit stopped at 10;
@@ -64,7 +74,7 @@ task is merged.
 
 ## Order and checks
 
-3.1 first; then 3.2, then 3.3; 3.4 beside them, after 3.1; 3.5 last. 3.1
+3.1 first; then 3.2, then 3.3; 3.4 beside them, after 3.1; 3.6 after 3.4; 3.5 last. 3.1
 needs 1.1, 1.2 and 1.5 merged; 3.2 needs 1.3, and 2.1 of workstream 2
 (Migrations, `docs/migrations.md`), which changes the record layout and
 where the source is built.

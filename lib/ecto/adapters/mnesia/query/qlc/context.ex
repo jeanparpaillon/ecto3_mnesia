@@ -13,7 +13,11 @@ defmodule Ecto.Adapters.Mnesia.Query.Qlc.Context do
 
   @type t :: %__MODULE__{}
 
+  # The Erlang variables of each source are QLC's alone: built here, and not
+  # by Source.new/1, which every query and every write calls.
   def new(sources) do
+    sources = Enum.map(sources, &Source.with_erl_vars/1)
+
     sources_index =
       sources
       |> Enum.with_index()
