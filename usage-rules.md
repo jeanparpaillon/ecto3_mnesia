@@ -89,6 +89,8 @@ config :blog, Blog.Repo,
   after it returns.
 - `Ecto.Adapters.Mnesia.Error` is raised when Mnesia aborts for its own
   reason (a node down, `{:no_exists, table}`); its `reason` is Mnesia's.
+- A write is on disc up to 2 s after it returns, and a halt loses it then;
+  `durable_writes: true` in the repository waits for the disc, in ms.
 
 ## Tests
 

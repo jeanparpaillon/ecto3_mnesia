@@ -2,13 +2,14 @@ defmodule Ecto.Adapters.Mnesia.Config do
   @moduledoc false
   require Logger
 
-  @default %{timeout: 15_000}
+  @default %{timeout: 15_000, durable_writes: false}
 
   def new(config) when is_map(config) do
     @default
     |> Map.merge(config)
     |> set_path()
     |> set_nodes()
+    |> check_durable_writes!()
   end
 
   def new(options) when is_list(options) do
@@ -50,4 +51,14 @@ defmodule Ecto.Adapters.Mnesia.Config do
     do: config
 
   defp set_nodes(config), do: Map.put(config, :nodes, [node()])
+
+  # Read at each write: a value that is not a boolean would make every
+  # write fail, or none durable, far from the configuration that set it.
+  defp check_durable_writes!(%{durable_writes: durable} = config) when is_boolean(durable),
+    do: config
+
+  defp check_durable_writes!(%{durable_writes: durable}) do
+    raise ArgumentError,
+          "the repository option :durable_writes is true or false, got: #{inspect(durable)}"
+  end
 end

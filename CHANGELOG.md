@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [tbd]
 
+* The repository option `durable_writes: true` makes each write reach the
+  disc before it returns, at the cost of a write to disc for each. Without
+  it, as before, a write is on disc up to two seconds after it returns, and
+  a VM that halts meanwhile without stopping Mnesia loses it: the guide
+  "What Mnesia changes" and "Limitations" say so
+
 * `examples/blog` alters its posts once the table holds records, makes their
   titles unique, and deletes the comments of a post with it, in CI. The
   migrations guide says what always raises, and why, and what costs; the

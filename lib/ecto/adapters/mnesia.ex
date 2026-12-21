@@ -37,6 +37,15 @@ defmodule Ecto.Adapters.Mnesia do
     * `:unsupported_ddl` - what a migration does with an option that Mnesia
       has no use for, such as `null: false`: `:warn` logs it, `:ignore` does
       not, `:raise` refuses the migration. Defaults to `:warn`.
+    * `:durable_writes` - `true` makes each write reach the disc before it
+      returns: insert, update, delete, `insert_all`, `update_all`,
+      `delete_all`, and `Repo.transaction/2` when it commits. Defaults to
+      `false`, where Mnesia writes the log of a commit to disc up to two
+      seconds after it returns, and a VM that halts meanwhile without
+      stopping Mnesia loses it. A durable write waits for the disc, which
+      costs milliseconds where a write costs microseconds. A disc that
+      cannot be written raises `Ecto.Adapters.Mnesia.Error`, the write
+      committed. [What Mnesia changes](mnesia.md) says when it matters.
 
   ## Table options
 
@@ -85,6 +94,9 @@ defmodule Ecto.Adapters.Mnesia do
     * There is no sandbox for tests: `Ecto.Adapters.SQL.Sandbox` is SQL's.
     * Mnesia runs a transaction again when it meets a lock conflict: a side
       effect inside `Repo.transaction/2` may happen more than once.
+    * A write is on disc up to two seconds after it returns, unless the
+      repository has `durable_writes: true`: a VM that halts meanwhile,
+      without stopping Mnesia, loses it.
 
   ## Compatibility
 
@@ -286,11 +298,11 @@ defmodule Ecto.Adapters.Mnesia do
 
   @doc false
   @impl Ecto.Adapter.Schema
-  def insert(_adapter_meta, schema_meta, params, on_conflict, returning, _opts) do
+  def insert(adapter_meta, schema_meta, params, on_conflict, returning, _opts) do
     source = Source.new(schema_meta)
     on_conflict = on_conflict!(source, on_conflict)
 
-    case tc_tx(fn -> upsert(source, params, on_conflict) end) do
+    case write_tx(adapter_meta, fn -> upsert(source, params, on_conflict) end) do
       {time, {:atomic, written}} ->
         Logger.debug("QUERY OK source=#{inspect(schema_meta.source)} type=insert db=#{time}µs")
 
@@ -323,12 +335,12 @@ defmodule Ecto.Adapters.Mnesia do
 
   @doc false
   @impl Ecto.Adapter.Schema
-  def update(_adapter_meta, schema_meta, params, filters, returning, _opts) do
+  def update(adapter_meta, schema_meta, params, filters, returning, _opts) do
     source = Source.new(schema_meta)
 
     # The record is read and written in one transaction: in two, a record
     # deleted in between was written back.
-    case tc_tx(fn -> update_one(source, filters, params) end) do
+    case write_tx(adapter_meta, fn -> update_one(source, filters, params) end) do
       {time, {:atomic, nil}} ->
         Logger.debug(
           "QUERY ERROR source=#{inspect(source.table)} type=update db=#{time}µs \"No results\""
@@ -355,12 +367,12 @@ defmodule Ecto.Adapters.Mnesia do
 
   @doc false
   @impl Ecto.Adapter.Schema
-  def delete(_adapter_meta, schema_meta, filters, returning, _opts) do
+  def delete(adapter_meta, schema_meta, filters, returning, _opts) do
     source = Source.new(schema_meta)
 
     # The record is read and deleted in one transaction, so that nothing
     # writes between the two, and `returning` is answered from what was read.
-    case tc_tx(fn -> delete_one(source, filters) end) do
+    case write_tx(adapter_meta, fn -> delete_one(source, filters) end) do
       {time, {:atomic, nil}} ->
         Logger.debug(
           "QUERY ERROR source=#{inspect(source.table)} type=delete db=#{time}µs \"No results\""
@@ -393,8 +405,8 @@ defmodule Ecto.Adapters.Mnesia do
 
   @doc false
   @impl Ecto.Adapter.Transaction
-  def transaction(_adapter_meta, _options, function) when is_function(function, 0) do
-    case :mnesia.transaction(function) do
+  def transaction(adapter_meta, _options, function) when is_function(function, 0) do
+    case function |> :mnesia.transaction() |> durable(adapter_meta) do
       {:atomic, result} -> {:ok, result}
       {:aborted, {@rollback, value}} -> {:error, value}
       {:aborted, reason} -> abort!(reason)
@@ -454,11 +466,11 @@ defmodule Ecto.Adapters.Mnesia do
   ###
   ### Priv
   ###
-  defp do_insert_all(_adapter_meta, schema_meta, _header, records, on_conflict, returning, _opts) do
+  defp do_insert_all(adapter_meta, schema_meta, _header, records, on_conflict, returning, _opts) do
     source = Source.new(schema_meta)
     on_conflict = on_conflict!(source, on_conflict)
 
-    case tc_tx(fn -> Enum.flat_map(records, &upsert(source, &1, on_conflict)) end) do
+    case write_tx(adapter_meta, fn -> Enum.flat_map(records, &upsert(source, &1, on_conflict)) end) do
       {time, {:atomic, written}} ->
         # Without :returning, Ecto takes nil, as an SQL adapter gives it, and
         # makes a struct of each row otherwise.
@@ -512,7 +524,7 @@ defmodule Ecto.Adapters.Mnesia do
   end
 
   defp mnesia_call(
-         _adapter_meta,
+         adapter_meta,
          %Mnesia.Query{
            type: :update_all,
            sources: [%Source{} = source | _] = sources,
@@ -522,7 +534,7 @@ defmodule Ecto.Adapters.Mnesia do
          },
          params
        ) do
-    case tc_tx(fn ->
+    case write_tx(adapter_meta, fn ->
            query.(params)
            |> answers.(params)
            |> then(fn answers ->
@@ -555,7 +567,7 @@ defmodule Ecto.Adapters.Mnesia do
   end
 
   defp mnesia_call(
-         _adapter_meta,
+         adapter_meta,
          %Mnesia.Query{
            original: original,
            type: :delete_all,
@@ -565,7 +577,7 @@ defmodule Ecto.Adapters.Mnesia do
          },
          params
        ) do
-    case tc_tx(fn ->
+    case write_tx(adapter_meta, fn ->
            # The foreign keys to the table act on the record deleted, which is
            # read for them: the answer holds what the query selects.
            references = Constraint.references_to(source.table)
@@ -771,6 +783,29 @@ defmodule Ecto.Adapters.Mnesia do
   end
 
   defp tc_tx(fun), do: :timer.tc(:mnesia, :transaction, [fun])
+
+  # Every write, timed with the wait for the disc that :durable_writes adds.
+  defp write_tx(adapter_meta, fun),
+    do: :timer.tc(fn -> fun |> :mnesia.transaction() |> durable(adapter_meta) end)
+
+  # Mnesia appends a commit to its log asynchronously, and the log reaches
+  # the disc up to 2 seconds later: a VM that halts meanwhile loses it
+  # (#40). :mnesia.sync_transaction/1 does not wait for the disc;
+  # :mnesia.sync_log/0 does. Only the outermost transaction waits, once it
+  # has committed: inside a transaction, Mnesia may run the function again,
+  # and nothing is committed yet.
+  defp durable({:atomic, _} = result, %{durable_writes: true}) do
+    if not :mnesia.is_transaction() do
+      case :mnesia.sync_log() do
+        :ok -> :ok
+        {:error, reason} -> raise Mnesia.Error, reason: {:sync_log, reason}
+      end
+    end
+
+    result
+  end
+
+  defp durable(result, _adapter_meta), do: result
 
   # The tables of a query, for its log: a whole %Source{} is hundreds of
   # characters, which made the log of a read mostly noise.
