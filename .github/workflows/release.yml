@@ -1,0 +1,97 @@
+# The design is docs/releasing.md §3.4 to §3.8. Hex knows this file by its
+# name, and the environment `hex` too: renaming either stops the next
+# release.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  # A rehearsal, on any branch or tag: `ci` and `prepare`, and nothing is
+  # published.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The jobs of every push, not a copy of them, given no secret.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  prepare:
+    needs: ci
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: '29'
+          elixir-version: '1.20'
+      # The latest client, as `publish`'s: a dry run of Hex 2.5 asks for a
+      # user, and one of 2.8 needs no credential.
+      - run: mix local.hex --force
+      # :dev, where ExDoc is, and where mix check_version is compiled.
+      - run: mix deps.get
+      # mix.exs, the top entry of the CHANGELOG, and the tag when the run is
+      # one's. A CHANGELOG whose top entry is [tbd] fails here: such a
+      # commit is not one to tag.
+      - name: The version of mix.exs, of the CHANGELOG and of the tag agree
+        env:
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: mix check_version ${TAG:+"$TAG"}
+      - run: mix docs --warnings-as-errors
+      # Builds the package and the documentation, and checks them; it sends
+      # nothing and authenticates nothing, so it does not try what `publish`
+      # does.
+      - name: Publish, without sending anything
+        run: mix hex.publish --dry-run --yes
+
+  publish:
+    needs: prepare
+    # The event, not the kind of reference: a run started by hand on a tag
+    # is a rehearsal too.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: hex
+    # Of this job alone: the Hex client exchanges the token GitHub signs for
+    # one that publishes, when no other credential is set. HEX_API_KEY must
+    # not be (docs/releasing.md §3.5).
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # By commit and not by tag: what runs here can publish.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          otp-version: '29'
+          elixir-version: '1.20'
+      # The exchange needs Hex 2.6.0 or later, on OTP 27 or later: the
+      # latest client, not the one setup-beam installs.
+      - name: Hex 2.6.0 or later
+        run: |
+          mix local.hex --force
+          mix hex.info | tee hex.txt
+          printf '2.6.0\n%s\n' "$(sed -n 's/^Hex: *//p' hex.txt)" | sort -V -C
+      - run: mix deps.get
+      - name: Publish the package and HexDocs
+        run: mix hex.publish --yes
+
+  # What a user gets: the version from Hex, in examples/blog, from its
+  # migrations to its rollback. A failure here is within the hour in which
+  # the version can be reverted (docs/releasing.md §3.7).
+  installed:
+    needs: publish
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: '29'
+          elixir-version: '1.20'
+      - name: The version from Hex runs examples/blog
+        run: test/release/installed.sh "${GITHUB_REF_NAME#v}"

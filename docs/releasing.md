@@ -143,7 +143,10 @@ ci  →  prepare  →  publish  →  installed
 
 - **`ci`** is `ci.yml`, given no secret.
 - **`prepare`** checks the version (below), builds the documentation with
-  `mix docs --warnings-as-errors`, and runs `mix hex.publish --dry-run`.
+  `mix docs --warnings-as-errors`, and runs `mix hex.publish --dry-run`,
+  with the latest Hex client, as `publish` installs it: a dry run of Hex
+  2.5 asks for a user and fails without one, where one of 2.8 sends and
+  authenticates nothing.
 - **`publish`** runs `mix hex.publish --yes`, and is the only job that can
   obtain a credential (§3.5).
 - **`installed`**: a new project whose only adapter is that version from
@@ -151,7 +154,12 @@ ci  →  prepare  →  publish  →  installed
   its rollback. It waits for the version to be in the registry, with a
   limit. For a version that is not a candidate, it does the same with
   `~> <major>.<minor>`, what a user writes, which must find that version; a
-  `~> 1.0` would not find a candidate (§3.6).
+  `~> 1.0` would not find a candidate (§3.6). The project is a copy of
+  `examples/blog` as the commit tagged holds it (`git archive`), its
+  dependency line replaced: `test/release/installed.sh <version>`, which the
+  maintainer can run again, waits 600 seconds at most (`WAIT`), and fails
+  when the version fetched is not the one asked. It runs on the newest
+  toolchain, as the `example` job of `ci.yml` does.
 
 **The version.** `@version` in `mix.exs`, the title of the top entry of
 `CHANGELOG.md`, and the tag less its `v` are the same. `mix
@@ -162,10 +170,14 @@ differs. A top entry `[tbd]` is not a version, and fails it. The task is in
 not in the package.
 
 **Decided: a run started by hand is a rehearsal.** `workflow_dispatch` goes
-through `ci` and `prepare`, on any branch or tag, and stops there.
+through `ci` and `prepare`, on any branch or tag, and stops there. It checks
+the version as a tag's run does: on a commit whose CHANGELOG starts with
+`[tbd]`, such as `master` between two releases, `prepare` fails, since that
+commit is not one to tag. `master` rehearses green once 6.6 gives the entry
+its version.
 
-**A rehearsal does not show that publishing works**: the dry run stops
-before it authenticates, so the exchange of §3.5 is tried by a tag only, as
+**A rehearsal does not show that publishing works**: the dry run
+authenticates nothing, so the exchange of §3.5 is tried by a tag only, as
 erlang-dbus found on its first tag. It comes before anything is sent: when
 it fails, nothing is published.
 
@@ -173,9 +185,10 @@ it fails, nothing is published.
 
 **Decided: no key is stored.** The `publish` job alone has `id-token:
 write`, with `environment: hex`, on OTP 29, and installs Hex 2.6.0 or later
-(`mix local.hex --force`): the version of the client is what decides, not
-what the runner has. Its actions are pinned to a commit, since they run
-beside the token. `HEX_API_KEY` is not set, or the client would use it.
+(`mix local.hex --force`), and fails before it publishes on an older one:
+the version of the client is what decides, not what the runner has. Its
+actions are pinned to a commit, since they run beside the token
+(`actions/checkout` v7.0.1, `erlef/setup-beam` v1.24.1). `HEX_API_KEY` is not set, or the client would use it.
 
 The settings, all the maintainer's, once the ownership is granted:
 

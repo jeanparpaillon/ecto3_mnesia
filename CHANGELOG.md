@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [tbd]
 
+* A tag `v<version>` publishes the package and HexDocs from
+  `.github/workflows/release.yml`, after the jobs of CI, the version check
+  and a dry run, with no key stored: Hex's workload identity, in one job.
+  Then the version from Hex runs `examples/blog`. A run started by hand
+  rehearses, and publishes nothing
+
 * `mix check_version [TAG]`, in this repository, checks that `mix.exs`, the
   title of the top entry of this CHANGELOG and the tag name the same
   version, and fails on an entry without one

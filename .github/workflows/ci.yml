@@ -8,6 +8,8 @@ on:
   # A branch that is not proposed for merging, such as one that checks that
   # CI fails on a warning: gh workflow run ci.yml --ref <branch>
   workflow_dispatch:
+  # release.yml runs these same jobs before it publishes, given no secret.
+  workflow_call:
 
 permissions:
   contents: read

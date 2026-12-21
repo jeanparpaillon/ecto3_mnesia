@@ -51,7 +51,12 @@ says. **The code wins over the plan** once a task is merged.
 - **The exchange needs Hex 2.6.0 and OTP 27 in the job**: install the
   client with `mix local.hex --force`; the runner's is not the one to trust.
 - **A rehearsal does not try the exchange**: `mix hex.publish --dry-run`
-  stops before it authenticates. The first tag is the test.
+  authenticates nothing, with the latest client (Hex 2.5 asks for a user,
+  and fails without one: `prepare` runs `mix local.hex --force` too). The
+  first tag is the test.
+- **A rehearsal of `master` fails in `prepare` while the CHANGELOG starts
+  with `[tbd]`**: deliberate, `mix check_version` runs on every run. Rehearse
+  `master` after 6.6 gives the entry its version.
 - **A version is final after an hour**: revert within it, retire after;
   never publish other contents under a number already used.
 - **`~> 1.0` does not find a candidate**: `installed` uses `== <version>`,
