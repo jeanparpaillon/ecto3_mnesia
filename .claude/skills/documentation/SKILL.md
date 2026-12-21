@@ -23,8 +23,8 @@ A developer and their coding agent learn the adapter from HexDocs and
 | The code of the pages | `examples/blog`, which CI's `example` job runs |
 | usage_rules | https://hex.pm/packages/usage_rules, its README: `usage-rules.md` at the root, `files:`, `mix usage_rules.sync` |
 
-Tasks: 5.1 (public API, CI), 5.2 (getting started, `test/docs_test.exs`),
-5.3 (migrations and Mnesia guides, README), 5.4 (`usage-rules.md`). Whether
+Tasks: 5.1 (#35, public API, CI), 5.2 (#36, getting started, `test/docs_test.exs`),
+5.3 (#37, migrations and Mnesia guides, README), 5.4 (#38, `usage-rules.md`). Whether
 one is open or done, ask `task`; this file never says. **The code wins over
 the plan** once a task is merged.
 

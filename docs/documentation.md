@@ -294,10 +294,10 @@ Workstream 5, milestone `v1 3: 1.0.0 on Hex`, each one a sub-issue of #13.
 
 | Task | Outcome | Requires |
 |---|---|---|
-| 5.1 | HexDocs shows the adapter and its error alone, the adapter documents its options and what 1.x keeps, and CI builds the docs without a warning | 4.1 |
-| 5.2 | A reader gets a repository running from the getting-started guide, and the code and links of the pages are checked by a test | 5.1 |
-| 5.3 | The guides on migrations and on what Mnesia changes hold what the README listed, and the README is an introduction | 5.2, 4.6 |
-| 5.4 | `usage-rules.md` is in the package, its code is from the example, and a new project syncs it | 5.3 |
+| 5.1 ([#35](https://github.com/jeanparpaillon/ecto3_mnesia/issues/35)) | HexDocs shows the adapter and its error alone, the adapter documents its options and what 1.x keeps, and CI builds the docs without a warning | 4.1 |
+| 5.2 ([#36](https://github.com/jeanparpaillon/ecto3_mnesia/issues/36)) | A reader gets a repository running from the getting-started guide, and the code and links of the pages are checked by a test | 5.1 |
+| 5.3 ([#37](https://github.com/jeanparpaillon/ecto3_mnesia/issues/37)) | The guides on migrations and on what Mnesia changes hold what the README listed, and the README is an introduction | 5.2, 4.6 |
+| 5.4 ([#38](https://github.com/jeanparpaillon/ecto3_mnesia/issues/38)) | `usage-rules.md` is in the package, its code is from the example, and a new project syncs it | 5.3 |
 
 5.1 comes after 4.1, which removed the modules of the old API, so that
 none of them is hidden or documented for nothing. 5.2 can run beside the
