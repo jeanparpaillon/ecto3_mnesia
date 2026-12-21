@@ -115,16 +115,21 @@ defmodule Ecto.Adapters.Mnesia.Query.Qlc do
 
     pt_bindings =
       binding_vars
-      |> Enum.map(&{&1, nil})
+      |> Enum.map(fn {var, _index} -> {var, nil} end)
       |> Kernel.++(extra_bindings)
 
     expr = {:lc, anno(), vars, generators ++ context.joins ++ context.qualifiers}
     handle = qlc_handle(expr, pt_bindings)
 
+    # Each variable by the index of its parameter, not by its rank: the
+    # query does not read every parameter, nor in their order. update_all
+    # puts those of its `set` first, which a `where` read in their place.
     fn params ->
+      params = List.to_tuple(params)
+
       bindings =
         binding_vars
-        |> Enum.zip(params)
+        |> Enum.map(fn {var, index} -> {var, elem(params, index)} end)
         |> Kernel.++(extra_bindings)
 
       {:value, qlc_lc, _} = :erl_eval.exprs(handle, bindings)

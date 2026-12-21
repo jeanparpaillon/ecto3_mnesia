@@ -482,6 +482,34 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       :mnesia.clear_table(@table_name)
     end
 
+    # Ecto puts the parameters of `set` before those of the `where`: a `where`
+    # that read its parameters by rank compared the field with the value set,
+    # and updated nothing. The `in` binds its own in reverse.
+    test "#update_all with parameters in the where and in the set" do
+      for id <- 1..4 do
+        :ok = :mnesia.dirty_write(@table_name, {TestSchema, id, "field #{id}"})
+      end
+
+      field = "field 2"
+      ids = [3, 4]
+      value = "updated field"
+
+      assert {3, _} =
+               Repo.update_all(
+                 from(s in TestSchema, where: s.field == ^field or s.id in ^ids),
+                 set: [field: value]
+               )
+
+      assert Repo.all(from(s in TestSchema, order_by: s.id, select: {s.id, s.field})) == [
+               {1, "field 1"},
+               {2, "updated field"},
+               {3, "updated field"},
+               {4, "updated field"}
+             ]
+
+      :mnesia.clear_table(@table_name)
+    end
+
     test "#delete_all from one table, records" do
       records = [
         %TestSchema{id: 1, field: "field 1"},

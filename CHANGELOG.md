@@ -70,6 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   over as `:unsupported_ddl` says
 * Fix: starting a repository no longer restarts Mnesia when its directory is
   configured as a relative path
+* Fix: `Repo.update_all/3` with a parameter in its `where` updates the rows
+  that match, where it compared the field with a value of its `set` and
+  updated none
 
 ### 0.3.0
 

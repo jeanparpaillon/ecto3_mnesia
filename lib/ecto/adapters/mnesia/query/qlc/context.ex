@@ -31,11 +31,13 @@ defmodule Ecto.Adapters.Mnesia.Query.Qlc.Context do
     |> Source.to_erl_var(field)
   end
 
+  # B<i> is the parameter of Ecto at index i.
   def binding_var(context, i) do
     v = :"B#{i}"
-    {v, %{context | bindings: [v | context.bindings]}}
+    {v, %{context | bindings: [{v, i} | context.bindings]}}
   end
 
+  # {var, index} for each parameter the query reads.
   def bindings(context), do: Enum.reverse(context.bindings)
 
   def extra_binding(context, value) do
