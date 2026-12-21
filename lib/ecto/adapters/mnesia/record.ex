@@ -59,9 +59,13 @@ defmodule Ecto.Adapters.Mnesia.Record do
 
   @spec to_schema(t(), Source.t()) :: Ecto.Schema.t()
   def to_schema(record, %{loaded: loaded, index: index, source_field: fields}) do
-    index
-    |> Enum.reduce(loaded, fn {field, i}, acc ->
-      Map.put(acc, fields[field], elem(record, i))
+    # Without a schema, a map; `__key__`, and an attribute the schema does not
+    # have, are no field.
+    Enum.reduce(index, loaded || %{}, fn {attribute, i}, acc ->
+      case fields do
+        %{^attribute => field} -> Map.put(acc, field, elem(record, i))
+        _ -> acc
+      end
     end)
   end
 

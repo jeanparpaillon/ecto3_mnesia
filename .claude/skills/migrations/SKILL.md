@@ -62,6 +62,11 @@ once a task is merged.
 - **A table on disc is loaded after Mnesia starts**: a test that migrates and
   queries in the same VM does not prove a restarted application finds its
   tables; the example (2.5) does.
+- **Ecto's query cache holds the layout of a table**: after a DDL command,
+  a cached query reads the old positions and returns the wrong column
+  without an error. Every command of `execute_ddl/3` empties
+  `adapter_meta.cache`; a test drops a table, creates it again with its
+  attributes in another order, and runs the same query.
 - `create_if_not_exists` succeeds on an existing table whatever its layout,
   as in SQL: do not "fix" it.
 

@@ -199,7 +199,7 @@ defmodule Ecto.Adapters.Mnesia do
 
   @impl Ecto.Adapter.Schema
   def update(_adapter_meta, schema_meta, params, filters, returning, _opts) do
-    source = Connection.source(schema_meta)
+    source = Source.new(schema_meta)
     {_cache, prepared} = Mnesia.Query.Qlc.query(:all, [], [source])
     query = prepared.(filters)
 
@@ -232,7 +232,7 @@ defmodule Ecto.Adapters.Mnesia do
 
   @impl Ecto.Adapter.Schema
   def delete(_adapter_meta, schema_meta, filters, returning, _opts) do
-    source = Connection.source(schema_meta)
+    source = Source.new(schema_meta)
     {_cache, prepared} = Mnesia.Query.Qlc.query(:all, [], [source])
     query = prepared.(filters)
 
@@ -528,7 +528,9 @@ defmodule Ecto.Adapters.Mnesia do
         nil
 
       uniques ->
-        source.schema
+        # The table of the source, not the schema's: ecto_sql writes
+        # schema_migrations through Ecto.put_meta(source: ...).
+        {Atom.to_string(source.table), source.schema}
         |> from()
         |> where(^uniques)
         |> repo.one()

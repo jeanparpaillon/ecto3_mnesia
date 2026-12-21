@@ -7,7 +7,6 @@ defmodule Ecto.Adapters.Mnesia.Query do
   * `Ecto.Adapters.Mnesia.Query.Qlc` for more complex ones
   """
   alias Ecto.Adapters.Mnesia
-  alias Ecto.Adapters.Mnesia.Connection
   alias Ecto.Adapters.Mnesia.Query
   alias Ecto.Adapters.Mnesia.Record
   alias Ecto.Adapters.Mnesia.Source
@@ -92,9 +91,11 @@ defmodule Ecto.Adapters.Mnesia.Query do
     %{q | new_record: new_record(Enum.at(sources, 0), original.updates)}
   end
 
+  # Query.Get reads with :mnesia.read/2: only when the primary key is the
+  # key of Mnesia, the first attribute.
   defp single_pkey?(acc, %Ecto.Query{sources: {source}}) do
     with [source] <- sources({source}),
-         [pk] <- source.schema.__schema__(:primary_key) do
+         %{primary_key: [pk], attributes: [pk | _]} <- source do
       %{acc | single_pkey?: true, pk: pk}
     else
       _ ->
@@ -131,7 +132,8 @@ defmodule Ecto.Adapters.Mnesia.Query do
   defp sources(sources) do
     sources
     |> Tuple.to_list()
-    |> Enum.map(&Connection.source/1)
+    # Built in the process that queries, so that an error raises there.
+    |> Enum.map(&Source.new/1)
   end
 
   defp new_record(source, updates) do

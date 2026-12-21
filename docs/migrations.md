@@ -181,8 +181,13 @@ a field of the same name, and a row is a list of values in the order
 selected. The building moves out of `Connection.handle_call/3` into the
 caller, so an error in it raises in the process that queried. The
 `Connection.source/1` call and its ETS table, which is read and never
-written, go; caching the sources is #7's to decide, and if it does, a DDL
-command evicts the table's entry.
+written, go; caching the sources is #7's to decide.
+
+Ecto caches the prepared query per repository, and the prepared query holds
+the layout of its tables: a table dropped and created again with its
+attributes in another order is read with the old positions, silently (tried,
+once 2.1 was done). Every DDL command therefore empties Ecto's query cache,
+the ETS table `adapter_meta.cache` that `execute_ddl/3` is given.
 
 `%Source{}` is persisted inside the foreign keys of the old API: its fields
 keep their names, and new ones are added, not renamed.

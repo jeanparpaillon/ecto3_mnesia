@@ -44,7 +44,7 @@ defmodule Ecto.Adapters.Mnesia.Query.Qlc do
       Enum.reduce(order_bys, query, fn
         %{expr: expr}, query1 ->
           Enum.reduce(expr, query1, fn {order, field_expr}, query2 ->
-            field = field(field_expr, context)
+            field = field(untype(field_expr), context)
             field_index = Enum.find_index(fields(select, context), fn e -> e == field end)
             :qlc.keysort(field_index + 1, query2, order: @order_mapping[order])
           end)
@@ -174,7 +174,7 @@ defmodule Ecto.Adapters.Mnesia.Query.Qlc do
   end
 
   defp q_fields(%SelectExpr{fields: fields}, context) do
-    {:tuple, 1, Enum.map(fields, &q_field(&1, context))}
+    {:tuple, 1, Enum.map(fields, &q_field(untype(&1), context))}
   end
 
   defp q_fields(:all, %{sources: [source | _t]}) do
@@ -192,7 +192,7 @@ defmodule Ecto.Adapters.Mnesia.Query.Qlc do
   defp q_field(_, _), do: nil
 
   defp fields(%SelectExpr{fields: fields}, context) do
-    Enum.map(fields, &field(&1, context))
+    Enum.map(fields, &field(untype(&1), context))
   end
 
   defp fields(:all, %{sources: [source | _t]}) do
@@ -213,7 +213,7 @@ defmodule Ecto.Adapters.Mnesia.Query.Qlc do
     context =
       wheres
       |> Enum.map(fn
-        %BooleanExpr{expr: expr} -> expr
+        %BooleanExpr{expr: expr} -> untype(expr)
         {field, value} -> {field, value}
       end)
       |> Enum.reduce(context, fn where, acc ->
@@ -227,13 +227,23 @@ defmodule Ecto.Adapters.Mnesia.Query.Qlc do
   defp joins(context, joins) do
     context =
       joins
-      |> Enum.map(fn %{on: %{expr: expr}} -> expr end)
+      |> Enum.map(fn %{on: %{expr: expr}} -> untype(expr) end)
       |> Enum.reduce(context, fn join, acc ->
         {qlc, acc} = to_qlc(join, acc)
         %{acc | joins: [qlc | acc.joins]}
       end)
 
     %{context | joins: Enum.reverse(context.joins)}
+  end
+
+  # type/2, which Ecto's planner makes an %Ecto.Query.Tagged{}, is its inner
+  # expression: Mnesia stores terms, Ecto has already cast the parameter, and
+  # it loads the value selected.
+  defp untype(expr) do
+    Macro.prewalk(expr, fn
+      %Ecto.Query.Tagged{value: value} -> value
+      other -> other
+    end)
   end
 
   # Returns erlang forms from Ecto Query AST

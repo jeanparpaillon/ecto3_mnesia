@@ -28,6 +28,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fix: a query without `limit` returns every row, not 10; `update_all` and
   `delete_all` update and delete every row they match, not 10 of them
 * Fix: `Repo.stream/2` returns the rows, instead of failing every time
+* The layout of a record is read from its table: records are written with
+  the table's record name, and the schema's fields map to its attributes by
+  name, in any order. A field that is not an attribute raises; an attribute
+  the schema lacks is `nil` on insert. The primary key comes from the table
+  property `:ecto3_mnesia` when there is one, from the schema otherwise
+* Queries without a schema: `from(m in "table", select: m.version)`, `where`
+  and `Repo.delete_all/2`. `type/2` in a query is its inner expression
+* Fix: a query on a table that does not exist raises in the caller, where it
+  killed the adapter's connection process
 
 ### 0.3.0
 
