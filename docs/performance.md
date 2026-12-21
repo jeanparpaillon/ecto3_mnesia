@@ -161,8 +161,8 @@ read one record by its key.
   | by key | ×1.5 | ×1.6 | ×2 |
   | by indexed field (one row) | ×56 | ×1.5 | ×2 |
   | scan, no index | ×18 to ×23 | ×1.2 | ×1.5 |
-  | `in ^list` on an indexed field (a preload) | ×3 500 | ×1.1 | ×2 |
-  | `order_by` + `limit` | ×8.4 | ×1.05 | ×2 |
+  | `in ^list` on an indexed field (a preload) | ×3 500 | ×1.7 | ×2.5 |
+  | `order_by` + `limit` | ×8.4 | ×1.2 | ×2 |
   | join | ×4 300 | ×1.3 | ×5 |
   | `Repo.update` / `Repo.delete` by key | ×259 / ×181 | ×1.3 / ×1.2 | ×3 |
   | `update_all` / `delete_all` | ×30 / ×23 | ×1.2 | ×2 |
@@ -171,7 +171,9 @@ read one record by its key.
   the kinds of §5.1. The floors of the first three rows are from §2; by key,
   Ecto still adds 5 µs to the reference's 9.7. No target is below its floor.
   `in ^list` and `order_by` + `limit` return 10 rows: with Ecto's ~2 µs a
-  row (§3), their floor is about ×1.7 and ×1.2, measured by 3.6.
+  row (§3), their floor is about ×1.7 and ×1.2, measured by 3.6. The
+  target of `in ^list`, ×2 until then, is ×2.5 since: ×2 was within the
+  noise of a run above that floor (#7).
 - **Decided — writes are in scope.** `Repo.update` and `Repo.delete` are not
   queries, but the cause and the fix are the same (§5.2).
 - **Decided — joins (§5.3):** in Elixir, over the reads of §5.2. 3.1
