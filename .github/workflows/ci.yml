@@ -198,8 +198,8 @@ jobs:
           mix deps | tee deps.txt
           grep -F '* ecto3_mnesia ' deps.txt | grep -F "($ADAPTER_PATH) (mix)"
           # The development tasks of the adapter do not reach the project.
-          if mix help | grep -E '^mix (benchmark|profile) '; then
-            echo "mix benchmark or mix profile reached a dependent project"
+          if mix help | grep -E '^mix (benchmark|check_version|profile) '; then
+            echo "mix benchmark, check_version or profile reached a dependent project"
             exit 1
           fi
       # What a coding agent of the project reads: the rules of the adapter,

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [tbd]
 
+* `mix check_version [TAG]`, in this repository, checks that `mix.exs`, the
+  title of the top entry of this CHANGELOG and the tag name the same
+  version, and fails on an entry without one
+
 * A guide, "Upgrading from 0.3 to 1.0": the requirements, a migration per
   table with `create_if_not_exists` in place of `mix mnesia.migrate`, what
   stays as it is, and what behaves otherwise. It takes over the README's

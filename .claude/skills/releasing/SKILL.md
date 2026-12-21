@@ -66,7 +66,9 @@ says. **The code wins over the plan** once a task is merged.
 - **The example's dependency line is not quoted by a guide**: a change of
   it changes no page, but a comment says why it reads an environment
   variable (6.1).
-- **`[tbd]` is not a version**: the version script fails on it.
+- **`[tbd]` is not a version**: `mix check_version` fails on it, so it
+  fails on `master` until 6.6 gives the entry its version. Do not run it in
+  `ci.yml`.
 - **Before a tag, every check of the repository** passes on the commit
   tagged: a run uses the workflow of that commit.
 

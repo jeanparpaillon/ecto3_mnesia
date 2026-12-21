@@ -44,10 +44,11 @@ defmodule EctoMnesia.MixProject do
   defp dev_applications(env) when env in [:dev, :test], do: [:tools]
   defp dev_applications(_), do: []
 
-  # test/benchmark holds `mix benchmark` and `mix profile`: they run in this
-  # repository and never ship with the package.
-  defp elixirc_paths(:test), do: ["lib", "test/support", "test/benchmark"]
-  defp elixirc_paths(:dev), do: ["lib", "test/benchmark"]
+  # test/benchmark holds `mix benchmark` and `mix profile`, test/release
+  # `mix check_version`: they run in this repository and never ship with the
+  # package.
+  defp elixirc_paths(:test), do: ["lib", "test/support", "test/benchmark", "test/release"]
+  defp elixirc_paths(:dev), do: ["lib", "test/benchmark", "test/release"]
   defp elixirc_paths(_), do: ["lib"]
 
   # The QLC reference of the benchmark's join: with the benchmark, never in
@@ -99,11 +100,12 @@ defmodule EctoMnesia.MixProject do
       # HexDocs links each page to the source of the tag it was published
       # from.
       source_ref: "v#{@version}",
-      # In :dev, where the docs are built, test/benchmark is compiled for
-      # `mix benchmark` and `mix profile`: its modules never ship, and get no
-      # page.
+      # In :dev, where the docs are built, test/benchmark and test/release
+      # are compiled for the tasks of this repository: their modules never
+      # ship, and get no page.
       filter_modules: fn _module, metadata ->
-        not String.contains?(to_string(metadata[:source_path]), "/test/benchmark/")
+        path = to_string(metadata[:source_path])
+        not String.contains?(path, ["/test/benchmark/", "/test/release/"])
       end,
       extras: [
         "README.md",

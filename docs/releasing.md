@@ -154,9 +154,12 @@ ci  →  prepare  →  publish  →  installed
   `~> 1.0` would not find a candidate (§3.6).
 
 **The version.** `@version` in `mix.exs`, the title of the top entry of
-`CHANGELOG.md`, and the tag less its `v` are the same. A script of the
-repository compares them, with the tag when it is given, for the workflow
-and for the maintainer before they push.
+`CHANGELOG.md`, and the tag less its `v` are the same. `mix
+check_version [TAG]` compares them, with the tag when it is given, for the
+workflow and for the maintainer before they push, and names the one that
+differs. A top entry `[tbd]` is not a version, and fails it. The task is in
+`test/release`, compiled in `:dev` and `:test` like `mix benchmark`, and is
+not in the package.
 
 **Decided: a run started by hand is a rehearsal.** `workflow_dispatch` goes
 through `ci` and `prepare`, on any branch or tag, and stops there.
@@ -215,8 +218,8 @@ published again with other contents.
 
 ### 3.8 Publishing a version
 
-1. Change `@version` and the title of the top entry of the CHANGELOG; the
-   script of §3.4 names the one forgotten.
+1. Change `@version` and the title of the top entry of the CHANGELOG;
+   `mix check_version v<version>` names the one forgotten.
 2. Push, and rehearse on that commit: `gh workflow run release.yml --ref
    master`.
 3. The maintainer tags the commit rehearsed, by its hash, `v<version>`, and
