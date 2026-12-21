@@ -95,6 +95,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `order_by`
 * `Repo.update/2` and `Repo.delete/2` read their record by key, with a lock to
   write it, where they built and interpreted a QLC query at each call
+* An inner join, or a cross join, no longer goes through QLC: each source is
+  read in turn, the first as a query on one table, each joined one by key or
+  through an index when its `on` is an equality on that field, else from a
+  map of the table built once per query. A join no longer interprets its
+  condition for every pair of records
 
 ### 0.3.0
 

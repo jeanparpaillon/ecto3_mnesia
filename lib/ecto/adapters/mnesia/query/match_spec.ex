@@ -1,23 +1,30 @@
 defmodule Ecto.Adapters.Mnesia.Query.MatchSpec do
   @moduledoc false
-  # A query on one source, without a join, as a match specification built
-  # when Ecto prepares the query, which Ecto caches: executing it substitutes
-  # the parameters into data, and neither transforms nor interprets code
-  # (docs/performance.md §5.2).
+  # A query as match specifications built when Ecto prepares it, which Ecto
+  # caches: executing it substitutes the parameters into data, and neither
+  # transforms nor interprets code (docs/performance.md §5.2, §5.3).
   #
-  # The head binds :"$i" to the attribute at position i of the record, the
-  # guards are the `wheres`, and the body is the whole record, :"$_": the
-  # rows are sorted, cut by `offset` and `limit`, then reduced to the fields
-  # selected, so that `order_by` may name a field the query does not select.
+  # A head binds :"$i" to the attributes of the records, the guards are the
+  # `wheres`, and the body is the whole row, :"$_": the rows are sorted, cut
+  # by `offset` and `limit`, then reduced to the fields selected, so that
+  # `order_by` may name a field the query does not select.
   #
-  # The access path is chosen here too, from the conditions every row must
-  # meet: `==` or `in` on the key of Mnesia reads with :mnesia.read/3, on an
-  # indexed attribute with :mnesia.index_read/3, and the specification then
-  # runs on what was read; anything else is :mnesia.select/3.
+  # The first source is read by a path chosen here, from the conditions on it
+  # alone that every row must meet: `==` or `in` on the key of Mnesia reads
+  # with :mnesia.read/3, on an indexed attribute with :mnesia.index_read/3,
+  # and its specification then runs on what was read; anything else is
+  # :mnesia.select/3. A row of a query with one source is a record.
+  #
+  # A join adds a record to each row: those of its source whose field is
+  # equal to a field of the row, read by key, through an index, or from a map
+  # of the table built once; with no such equality, every record of the
+  # source. A row of a join is then the tuple of its records, and one
+  # specification, over that tuple, checks the `wheres` and the `on`s.
 
   alias Ecto.Adapters.Mnesia.Query
   alias Ecto.Adapters.Mnesia.Source
   alias Ecto.Query.BooleanExpr
+  alias Ecto.Query.JoinExpr
 
   # A parameter in the guards until execution, when it becomes
   # {:const, value}. Every value of the query is {:const, value} by then, and
@@ -26,26 +33,33 @@ defmodule Ecto.Adapters.Mnesia.Query.MatchSpec do
 
   @comparisons [:==, :!=, :<, :>, :<=, :>=]
 
-  @typedoc "How the rows are read, recorded in `%Query{path: path}`."
+  @typedoc "How the first source is read, recorded in `%Query{path: path}`."
   @type path :: :select | {:read, [ref()]} | {:index_read, atom(), [ref()]}
   @type ref :: {:param, non_neg_integer()} | {:value, term()}
 
-  @doc """
-  Sets the query, the sort and the answers of `query`, whose one source is
-  `source`.
+  @typedoc """
+  How each joined source is read, recorded in `%Query{join_paths: paths}`:
+  by key or through an index on its field equal to one of the row, from a
+  map of the table by that field, or every record.
   """
-  @spec build(Query.t(), Source.t()) :: Query.t()
-  def build(%Query{original: original} = query, %Source{} = source) do
+  @type join_path :: {:read | :index_read | :map, atom()} | :all
+
+  @doc "Sets the query, the sort and the answers of `query`."
+  @spec build(Query.t()) :: Query.t()
+  def build(%Query{original: original, sources: sources} = query) do
+    context = %{sources: List.to_tuple(sources), query: original, single?: length(sources) == 1}
+    joins = Enum.map(original.joins, &join(&1, context))
     expr = where_expr(original.wheres)
-    path = path(expr, source)
-    guards = if expr == nil, do: [], else: [guard(expr, source, original)]
+    first = first_source_expr(expr, context)
+    path = path(first, hd(sources))
 
     %{
       query
       | path: path,
-        query: reader(source, path, guards),
-        sort: sorter(original.order_bys, source, original),
-        answers: answers(original.limit, original.offset, original.select, source, original)
+        join_paths: Enum.map(joins, & &1.path),
+        query: reader(context, path, first, expr, joins),
+        sort: sorter(original.order_bys, context),
+        answers: answers(original.limit, original.offset, original.select, context)
     }
   end
 
@@ -114,33 +128,58 @@ defmodule Ecto.Adapters.Mnesia.Query.MatchSpec do
     end)
   end
 
-  defp guard(true, _source, _query), do: true
-  defp guard(false, _source, _query), do: false
+  # The conditions on the first source alone that every row must meet: those
+  # it is read by. With one source, all of them.
+  defp first_source_expr(expr, %{single?: true}), do: expr
+  defp first_source_expr(nil, _context), do: nil
 
-  defp guard({:and, [], [a, b]}, source, query),
-    do: {:andalso, guard(a, source, query), guard(b, source, query)}
+  defp first_source_expr(expr, _context) do
+    expr
+    |> conjuncts()
+    |> Enum.filter(&(sources_of(&1) == [0]))
+    |> all_of()
+  end
 
-  defp guard({:or, [], [a, b]}, source, query),
-    do: {:orelse, guard(a, source, query), guard(b, source, query)}
+  defp all_of([]), do: nil
+  defp all_of(conditions), do: Enum.reduce(conditions, &{:and, [], [&2, &1]})
 
-  defp guard({:not, [], [a]}, source, query), do: {:not, guard(a, source, query)}
+  defp sources_of(expr) do
+    {_expr, sources} =
+      Macro.prewalk(expr, [], fn
+        {:&, [], [index]} = source, acc -> {source, [index | acc]}
+        other, acc -> {other, acc}
+      end)
 
-  defp guard({:is_nil, [], [field]}, source, query),
-    do: {:"=:=", operand(field, source, query), {:const, nil}}
+    Enum.uniq(sources)
+  end
 
-  defp guard({:in, [], [field, values]} = expr, source, query) do
-    var = operand(field, source, query)
+  defp guard(true, _context), do: true
+  defp guard(false, _context), do: false
+
+  defp guard({:and, [], [a, b]}, context),
+    do: {:andalso, guard(a, context), guard(b, context)}
+
+  defp guard({:or, [], [a, b]}, context),
+    do: {:orelse, guard(a, context), guard(b, context)}
+
+  defp guard({:not, [], [a]}, context), do: {:not, guard(a, context)}
+
+  defp guard({:is_nil, [], [field]}, context),
+    do: {:"=:=", operand(field, context), {:const, nil}}
+
+  defp guard({:in, [], [field, values]} = expr, context) do
+    var = operand(field, context)
 
     case in_values(values) do
-      {:ok, refs} -> any_of(var, Enum.map(refs, &operand(&1, source, query)))
-      :error -> unsupported!(expr, query)
+      {:ok, refs} -> any_of(var, Enum.map(refs, &operand(&1, context)))
+      :error -> unsupported!(expr, context)
     end
   end
 
-  defp guard({op, [], [left, right]}, source, query) when op in @comparisons,
-    do: {operator(op), operand(left, source, query), operand(right, source, query)}
+  defp guard({op, [], [left, right]}, context) when op in @comparisons,
+    do: {operator(op), operand(left, context), operand(right, context)}
 
-  defp guard(expr, _source, query), do: unsupported!(expr, query)
+  defp guard(expr, context), do: unsupported!(expr, context)
 
   # `x in ^list` is a parameter per element of the list, from index on.
   defp in_values({:^, [], [index, length]}),
@@ -164,19 +203,34 @@ defmodule Ecto.Adapters.Mnesia.Query.MatchSpec do
   defp operator(:<=), do: :"=<"
   defp operator(op), do: op
 
-  defp operand({{:., _, [{:&, [], [0]}, attribute]}, _, []}, source, _query),
-    do: var(source, attribute)
+  defp operand({{:., _, [{:&, [], [index]}, attribute]}, _, []}, context),
+    do: var(context, index, attribute)
 
-  defp operand({:^, [], [index]}, _source, _query), do: {@param, index}
+  defp operand({:^, [], [index]}, _context), do: {@param, index}
 
   # A literal of the query: wrapped, never bare, so that a tuple or an atom
   # such as :"$1" is not read as the syntax of a specification.
-  defp operand(value, _source, _query) when not is_tuple(value) or tuple_size(value) != 3,
+  defp operand(value, _context) when not is_tuple(value) or tuple_size(value) != 3,
     do: {:const, value}
 
-  defp operand(expr, _source, query), do: unsupported!(expr, query)
+  defp operand(expr, context), do: unsupported!(expr, context)
 
-  defp var(source, attribute), do: :"$#{position!(source, attribute)}"
+  # The variables of a row are numbered across its sources, in their order.
+  defp var(%{sources: sources}, index, attribute) do
+    offset =
+      sources
+      |> Tuple.to_list()
+      |> Enum.take(index)
+      |> Enum.map(&length(&1.attributes))
+      |> Enum.sum()
+
+    :"$#{offset + position!(elem(sources, index), attribute)}"
+  end
+
+  defp head(context, index) do
+    source = elem(context.sources, index)
+    List.to_tuple([:_ | Enum.map(source.attributes, &var(context, index, &1))])
+  end
 
   defp position!(%Source{index: index} = source, attribute) do
     case index do
@@ -190,13 +244,23 @@ defmodule Ecto.Adapters.Mnesia.Query.MatchSpec do
     end
   end
 
-  defp unsupported!(expr, query) do
+  # Where a field is in a row: in the record, or in the record of its source.
+  defp locate(%{single?: true, sources: sources}, 0, attribute),
+    do: position!(elem(sources, 0), attribute)
+
+  defp locate(%{sources: sources}, index, attribute),
+    do: {index, position!(elem(sources, index), attribute)}
+
+  defp at(row, position) when is_integer(position), do: elem(row, position)
+  defp at(row, {index, position}), do: row |> elem(index) |> elem(position)
+
+  defp unsupported!(expr, %{query: query}) do
     raise Ecto.QueryError,
       query: query,
       message: "Ecto.Adapters.Mnesia does not support #{inspect(expr)} in a query"
   end
 
-  ## The access path
+  ## The path of the first source
 
   # A condition every row must meet: one of the operands of the `and`s at the
   # top of the expression. `==` or `in` on the key, else on an indexed
@@ -271,40 +335,158 @@ defmodule Ecto.Adapters.Mnesia.Query.MatchSpec do
     :exit, {:aborted, {:no_exists, ^table, :index}} -> []
   end
 
+  # The position Mnesia gives an attribute: the record name is the first.
+  defp index_position(source, attribute), do: position!(source, attribute) + 1
+
+  ## The path of a joined source
+
+  # An inner join, or a cross join, which is one on `true`. Its `on` is
+  # checked with the `wheres`; an equality between a field of its source and
+  # one of an earlier source gives how to read it for each row.
+  defp join(%JoinExpr{qual: qual, ix: index, on: %{expr: on}}, context)
+       when qual in [:inner, :cross] do
+    on = untype(on)
+    source = elem(context.sources, index)
+
+    {path, read} =
+      on
+      |> conjuncts()
+      |> Enum.find_value(&equality(&1, index))
+      |> join_path(source, context)
+
+    %{index: index, on: on, path: path, read: read, table: source.table}
+  end
+
+  defp join(%JoinExpr{qual: qual}, context), do: unsupported!({qual, :join}, context)
+
+  defp equality({:==, [], [a, b]}, index) do
+    case {field(a), field(b)} do
+      {{^index, attribute}, {other, row_attribute}} when other < index ->
+        {attribute, other, row_attribute}
+
+      {{other, row_attribute}, {^index, attribute}} when other < index ->
+        {attribute, other, row_attribute}
+
+      _ ->
+        nil
+    end
+  end
+
+  defp equality(_expr, _index), do: nil
+
+  defp field({{:., _, [{:&, [], [index]}, attribute]}, _, []}), do: {index, attribute}
+  defp field(_expr), do: nil
+
+  defp join_path(nil, _source, _context), do: {:all, :all}
+
+  defp join_path({attribute, row_index, row_attribute}, source, context) do
+    row_value = locate(context, row_index, row_attribute)
+
+    cond do
+      attribute == key(source) ->
+        {{:read, attribute}, {:read, row_value}}
+
+      attribute in indexed(source) ->
+        {{:index_read, attribute}, {:index_read, row_value, index_position(source, attribute)}}
+
+      true ->
+        {{:map, attribute}, {:map, row_value, position!(source, attribute)}}
+    end
+  end
+
   ## Execution
 
-  defp reader(%Source{table: table} = source, path, guards) do
-    head = List.to_tuple([:_ | Enum.map(source.attributes, &var(source, &1))])
-    index_position = index_position(source, path)
+  defp reader(context, path, first, expr, joins) do
+    source = elem(context.sources, 0)
+    guards = if first == nil, do: [], else: [guard(first, context)]
+    head = head(context, 0)
+
+    index_position =
+      with {:index_read, attribute, _} <- path, do: index_position(source, attribute)
+
+    row = row_spec(context, expr, joins)
 
     fn params ->
       params = List.to_tuple(params)
-      spec = [{head, bind(guards, params), [:"$_"]}]
 
-      case path do
-        :select ->
-          :mnesia.select(table, spec, :read)
+      records =
+        read(source.table, path, index_position, [{head, bind(guards, params), [:"$_"]}], params)
 
-        {:read, refs} ->
-          refs
-          |> values(params)
-          |> Enum.flat_map(&:mnesia.read(table, &1, :read))
-          |> run(spec)
+      case row do
+        nil ->
+          records
 
-        {:index_read, _attribute, refs} ->
-          refs
-          |> values(params)
-          |> Enum.flat_map(&:mnesia.index_read(table, &1, index_position))
-          |> run(spec)
+        {head, guards} ->
+          joins
+          |> Enum.reduce(Enum.map(records, &{&1}), &add(&2, &1))
+          |> run([{head, bind(guards, params), [:"$_"]}])
       end
     end
   end
 
-  # The position Mnesia gives an attribute: the record name is the first.
-  defp index_position(source, {:index_read, attribute, _refs}),
-    do: position!(source, attribute) + 1
+  defp read(table, :select, _index_position, spec, _params),
+    do: :mnesia.select(table, spec, :read)
 
-  defp index_position(_source, _path), do: nil
+  defp read(table, {:read, refs}, _index_position, spec, params) do
+    refs
+    |> values(params)
+    |> Enum.flat_map(&:mnesia.read(table, &1, :read))
+    |> run(spec)
+  end
+
+  defp read(table, {:index_read, _attribute, refs}, index_position, spec, params) do
+    refs
+    |> values(params)
+    |> Enum.flat_map(&:mnesia.index_read(table, &1, index_position))
+    |> run(spec)
+  end
+
+  # The specification of a row of a join: the head is the tuple of the
+  # records of its sources, the guards the `wheres` and every `on`.
+  defp row_spec(%{single?: true}, _expr, _joins), do: nil
+
+  defp row_spec(context, expr, joins) do
+    head = for index <- 0..(tuple_size(context.sources) - 1), do: head(context, index)
+
+    conditions =
+      [expr | Enum.map(joins, & &1.on)] |> Enum.reject(&(&1 in [nil, true])) |> all_of()
+
+    guards = if conditions == nil, do: [], else: [guard(conditions, context)]
+    {List.to_tuple(head), guards}
+  end
+
+  # Each row, with each record of the joined source that may meet its `on`.
+  defp add(rows, %{table: table, read: {:read, row_value}}),
+    do:
+      for(
+        row <- rows,
+        record <- :mnesia.read(table, at(row, row_value), :read),
+        do: append(row, record)
+      )
+
+  defp add(rows, %{table: table, read: {:index_read, row_value, position}}) do
+    for row <- rows,
+        record <- :mnesia.index_read(table, at(row, row_value), position),
+        do: append(row, record)
+  end
+
+  # Read once, and found by the value of the field: a map compares its keys
+  # as =:= does.
+  defp add([], _join), do: []
+
+  defp add(rows, %{table: table, read: {:map, row_value, position}}) do
+    records = table |> all() |> Enum.group_by(&elem(&1, position))
+    for row <- rows, record <- Map.get(records, at(row, row_value), []), do: append(row, record)
+  end
+
+  defp add(rows, %{table: table, read: :all}) do
+    records = all(table)
+    for row <- rows, record <- records, do: append(row, record)
+  end
+
+  defp all(table), do: :mnesia.select(table, [{:_, [], [:"$_"]}], :read)
+
+  defp append(row, record), do: Tuple.insert_at(row, tuple_size(row), record)
 
   # A value read twice would give its rows twice.
   defp values(refs, params) do
@@ -317,7 +499,7 @@ defmodule Ecto.Adapters.Mnesia.Query.MatchSpec do
   end
 
   defp run([], _spec), do: []
-  defp run(records, spec), do: :ets.match_spec_run(records, :ets.match_spec_compile(spec))
+  defp run(rows, spec), do: :ets.match_spec_run(rows, :ets.match_spec_compile(spec))
 
   defp bind({:const, _value} = value, _params), do: value
   defp bind({@param, index}, params), do: {:const, elem(params, index)}
@@ -330,26 +512,26 @@ defmodule Ecto.Adapters.Mnesia.Query.MatchSpec do
 
   ## Sort, offset, limit and the fields selected
 
-  defp sorter([], _source, _query), do: & &1
+  defp sorter([], _context), do: & &1
 
-  defp sorter(order_bys, source, query) do
+  defp sorter(order_bys, context) do
     # An order_by is a %QueryExpr{} up to Ecto 3.11 and an
     # %Ecto.Query.ByExpr{} from 3.12; both hold the clauses in `expr`.
     keys =
       for %{expr: expr} <- order_bys, {direction, field} <- expr do
         case {direction, untype(field)} do
-          {direction, {{:., _, [{:&, [], [0]}, attribute]}, _, []}}
+          {direction, {{:., _, [{:&, [], [index]}, attribute]}, _, []}}
           when direction in [:asc, :desc] ->
-            {position!(source, attribute), direction}
+            {locate(context, index, attribute), direction}
 
           {direction, field} ->
-            unsupported!({direction, field}, query)
+            unsupported!({direction, field}, context)
         end
       end
 
     case keys do
       [{position, direction}] ->
-        &Enum.sort_by(&1, fn record -> elem(record, position) end, direction)
+        &Enum.sort_by(&1, fn row -> at(row, position) end, direction)
 
       keys ->
         &Enum.sort(&1, fn a, b -> ordered?(a, b, keys) end)
@@ -359,21 +541,21 @@ defmodule Ecto.Adapters.Mnesia.Query.MatchSpec do
   defp ordered?(_a, _b, []), do: true
 
   defp ordered?(a, b, [{position, direction} | keys]) do
-    case {elem(a, position), elem(b, position)} do
+    case {at(a, position), at(b, position)} do
       {x, y} when x == y -> ordered?(a, b, keys)
       {x, y} when direction == :asc -> x < y
       {x, y} -> x > y
     end
   end
 
-  defp answers(limit, offset, select, source, query) do
-    positions = selected(select, source, query)
+  defp answers(limit, offset, select, context) do
+    positions = selected(select, context)
 
-    fn records, params ->
-      records
+    fn rows, params ->
+      rows
       |> Enum.drop(bound(offset, params, 0))
       |> take(bound(limit, params, :all))
-      |> Enum.map(fn record -> positions |> Enum.map(&elem(record, &1)) |> List.to_tuple() end)
+      |> Enum.map(fn row -> positions |> Enum.map(&at(row, &1)) |> List.to_tuple() end)
     end
   end
 
@@ -381,20 +563,22 @@ defmodule Ecto.Adapters.Mnesia.Query.MatchSpec do
   defp bound(%{expr: {:^, [], [index]}}, params, _default), do: Enum.at(params, index)
   defp bound(%{expr: value}, _params, _default) when is_integer(value), do: value
 
-  defp take(records, :all), do: records
-  defp take(records, limit), do: Enum.take(records, limit)
+  defp take(rows, :all), do: rows
+  defp take(rows, limit), do: Enum.take(rows, limit)
 
-  # update_all and delete_all select nothing: they get every attribute, the
-  # key first.
-  defp selected(%Ecto.Query.SelectExpr{fields: fields}, source, query) do
+  # update_all and delete_all select nothing: they get every attribute of the
+  # first source, its key first.
+  defp selected(%Ecto.Query.SelectExpr{fields: fields}, context) do
     Enum.map(fields, fn field ->
       case untype(field) do
-        {{:., _, [{:&, [], [0]}, attribute]}, _, []} -> position!(source, attribute)
-        expr -> unsupported!(expr, query)
+        {{:., _, [{:&, [], [index]}, attribute]}, _, []} -> locate(context, index, attribute)
+        expr -> unsupported!(expr, context)
       end
     end)
   end
 
-  defp selected(_select, %Source{attributes: attributes} = source, _query),
-    do: Enum.map(attributes, &position!(source, &1))
+  defp selected(_select, context) do
+    source = elem(context.sources, 0)
+    Enum.map(source.attributes, &locate(context, 0, &1))
+  end
 end

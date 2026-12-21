@@ -3,8 +3,8 @@ defmodule Ecto.Adapters.Mnesia.Query do
   This module is responsible for building a query out of an Ecto Query.
 
   Based on the complexity of the query, different translators can be used:
-  * `Ecto.Adapters.Mnesia.Query.MatchSpec` for a query on one table, without
-    a join
+  * `Ecto.Adapters.Mnesia.Query.MatchSpec` for a query on one table, or with
+    inner joins
   * `Ecto.Adapters.Mnesia.Query.Qlc` for the others
   """
   alias Ecto.Adapters.Mnesia
@@ -21,12 +21,14 @@ defmodule Ecto.Adapters.Mnesia.Query do
             answers: nil,
             new_record: nil,
             path: nil,
+            join_paths: nil,
             cache: :nocache
 
   # `query` reads the rows, `sort` orders them, `answers` cuts them by
   # `offset` and `limit` and gives a tuple per row; QLC passes a query handle
-  # between them, Query.MatchSpec a list of records. `path` is how
-  # Query.MatchSpec reads, nil through QLC. Each function is nil until
+  # between them, Query.MatchSpec a list of rows. `path` is how
+  # Query.MatchSpec reads the first source and `join_paths` how it reads each
+  # joined one, nil through QLC. Each function is nil until
   # from_ecto_query/2 has set it.
   @type t :: %__MODULE__{
           original: Ecto.Query.t(),
@@ -37,6 +39,7 @@ defmodule Ecto.Adapters.Mnesia.Query do
           answers: (term(), params :: list() -> Enumerable.t()) | nil,
           new_record: (tuple(), list() -> tuple()) | nil,
           path: Query.MatchSpec.path() | nil,
+          join_paths: [Query.MatchSpec.join_path()] | nil,
           cache: :nocache | :cache
         }
 
@@ -53,10 +56,8 @@ defmodule Ecto.Adapters.Mnesia.Query do
 
     case select_impl(query) do
       Query.MatchSpec ->
-        [source] = query.sources
-
         query
-        |> Query.MatchSpec.build(source)
+        |> Query.MatchSpec.build()
         |> set_new_record()
 
       Query.Qlc ->
@@ -68,12 +69,14 @@ defmodule Ecto.Adapters.Mnesia.Query do
     end
   end
 
-  # One source and no join: a match specification. QLC for the joins.
+  # Match specifications for one source and for inner joins
+  # (docs/performance.md §5.3); QLC for the other joins.
   @doc false
-  def select_impl(%__MODULE__{sources: [_source], original: %Ecto.Query{joins: []}}),
-    do: Query.MatchSpec
-
-  def select_impl(%__MODULE__{}), do: Query.Qlc
+  def select_impl(%__MODULE__{original: %Ecto.Query{joins: joins}}) do
+    if Enum.all?(joins, &(&1.qual in [:inner, :cross])),
+      do: Query.MatchSpec,
+      else: Query.Qlc
+  end
 
   defp set_sources(%__MODULE__{original: original} = q) do
     %{q | sources: sources(original.sources)}

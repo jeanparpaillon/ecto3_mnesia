@@ -123,8 +123,9 @@ read one record by its key.
   benchmark, inside a transaction, records turned into structs. QLC by hand
   stays a reference for joins only, written with `=:=` so that it uses the
   index as a developer's own QLC would.
-- **Decided:** a single-source query does not go through QLC. QLC remains for
-  explicit `join`s until §5.3 is measured.
+- **Decided:** a single-source query does not go through QLC, nor does an
+  inner join (§5.3). QLC remains for the other joins, which it reads as inner
+  ones.
 - **Decided:** nothing is interpreted or transformed at execution. What
   depends on the query's shape is built in `prepare/2`; execution only
   substitutes parameters into data.
@@ -154,9 +155,9 @@ read one record by its key.
   Ecto still adds 5 µs to the reference's 9.7. No target is below its floor.
 - **Decided — writes are in scope.** `Repo.update` and `Repo.delete` are not
   queries, but the cause and the fix are the same (§5.2).
-- **Open — joins (§5.3).** Keep QLC, built without `erl_eval`, or join in
-  Elixir over single-source reads. 3.1 measured a join: ×4 300, the
-  condition between the sources interpreted for every pair (§3).
+- **Decided — joins (§5.3):** in Elixir, over the reads of §5.2. 3.1
+  measured a join at ×4 300, the condition between the sources interpreted
+  for every pair (§3); 3.4 brought it to ×1.4.
 
 ## 5. Design
 
@@ -223,11 +224,32 @@ the resulting list, in Elixir, with no cursor process.
 
 ### 5.3 Joins
 
-Decided after 3.1 measures them. Either the QLC handle is built so that
-parameters are passed to it rather than bound by `erl_eval` (and evaluated
-with `:qlc.e/1`, no cursor), or each source is read with §5.2 and joined in
-Elixir, using `index_read` on the inner source when the join field is its key
-or an indexed attribute. Preloads are not joins: Ecto preloads with a
+QLC built without `erl_eval` was the other choice: its handle is the result
+of a parse transform, which binds the parameters into the code it builds, so
+keeping it means building that code per execution, or writing the join's
+loop by hand. That loop is what `Query.MatchSpec` does, for an inner join or
+a cross join, with nothing to interpret.
+
+The first source is read as in §5.2, by the conditions of the `wheres` on it
+alone that every row must meet. A row is then the tuple of a record of each
+source, and each joined source adds its records to each row in turn, in the
+order of the joins. How, is chosen from the `on` when the query is prepared,
+and recorded in `%Query{join_paths: …}`:
+
+| The `on` holds, between the source and an earlier one | Read |
+|---|---|
+| `==` on its key | `:mnesia.read/3`, per row |
+| `==` on an indexed attribute | `:mnesia.index_read/3`, per row |
+| `==` on another attribute | the whole table once, grouped by that attribute: a map, whose keys compare as `=:=` |
+| no equality | the whole table once, every record for every row |
+
+A match specification over the tuple of records, its variables numbered
+across the sources, then checks the `wheres` and every `on`, the equality
+read by included. `order_by`, `offset`, `limit` and the fields selected
+apply as in §5.2, to a field of any source.
+
+A left join and the other kinds still go through QLC, which reads every join
+as an inner one, as it did. Preloads are not joins: Ecto preloads with a
 single-source `in ^ids` query, which §5.2 covers.
 
 ## 6. Checks
