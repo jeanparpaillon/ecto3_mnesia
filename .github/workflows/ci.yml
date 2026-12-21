@@ -34,11 +34,13 @@ jobs:
             # published stays "~> 3.11".
             ecto_requirement: '~> 3.11.0'
             ecto_pattern: 'locked at 3\.11\.[0-9]+ \(ecto\)'
+            ecto_sql_pattern: 'locked at 3\.11\.[0-9]+ \(ecto_sql\)'
           - name: newest
             otp: '29'
             elixir: '1.20'
             ecto_requirement: '~> 3.11'
             ecto_pattern: 'locked at 3\.15\.[0-9]+ \(ecto\)'
+            ecto_sql_pattern: 'locked at 3\.15\.[0-9]+ \(ecto_sql\)'
     env:
       MIX_ENV: test
       ECTO_REQUIREMENT: ${{ matrix.ecto_requirement }}
@@ -57,13 +59,15 @@ jobs:
           key: ${{ runner.os }}-test-${{ matrix.name }}-otp${{ steps.beam.outputs.otp-version }}-elixir${{ steps.beam.outputs.elixir-version }}-${{ hashFiles('mix.lock') }}
       - run: mix deps.get
       # Ecto 3.11 requires decimal 2.x; the lock holds the newest of both.
+      # ecto_sql follows ECTO_REQUIREMENT too: ecto_sql 3.15 requires Ecto 3.15.
       - if: matrix.name == 'lowest'
-        run: mix deps.update ecto decimal
+        run: mix deps.update ecto ecto_sql decimal
       - run: mix compile --warnings-as-errors
       - name: Ecto is the one this job proves
         run: |
           mix deps | tee deps.txt
           grep -E '${{ matrix.ecto_pattern }}' deps.txt
+          grep -E '${{ matrix.ecto_sql_pattern }}' deps.txt
       - run: mix test
 
   prod:

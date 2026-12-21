@@ -40,6 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * CI tests the lowest and the newest Ecto, Elixir and OTP supported (Ecto 3.11
   on Elixir 1.15 and OTP 25, Ecto 3.15 on Elixir 1.20 and OTP 29), the build in
   `:prod`, and a new project that depends on the adapter
+* `mix ecto.migrate` and `mix ecto.rollback` run on Mnesia: they create
+  `schema_migrations`, and record and remove the versions, one migrator at a
+  time across the repository's nodes. An application that migrates depends
+  on `{:ecto_sql, "~> 3.11"}` itself: it is an optional dependency of the
+  adapter. Migrations are never run in a transaction, which Mnesia refuses
+  for a table's creation. The commands of a migration (`create table`,
+  `create index`, …) are not supported yet, and raise
 
 ### 0.3.0
 

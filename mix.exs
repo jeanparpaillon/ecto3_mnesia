@@ -46,12 +46,15 @@ defmodule EctoMnesia.MixProject do
 
   # "~> 3.11" is the requirement published. Only CI's lowest job sets
   # ECTO_REQUIREMENT ("~> 3.11.0"), to resolve the lowest Ecto supported while
-  # mix.lock holds the newest; see .github/workflows/ci.yml.
+  # mix.lock holds the newest; see .github/workflows/ci.yml. ecto_sql follows
+  # it: its minor versions are Ecto's, and ecto_sql 3.15 requires Ecto 3.15.
   defp ecto_requirement, do: System.get_env("ECTO_REQUIREMENT", "~> 3.11")
 
   defp deps do
     [
       {:ecto, ecto_requirement()},
+      # Migrations: an application that runs them depends on ecto_sql itself.
+      {:ecto_sql, ecto_requirement(), optional: true},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.21", only: [:dev], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev], runtime: false},

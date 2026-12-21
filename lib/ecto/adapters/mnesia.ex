@@ -289,6 +289,28 @@ defmodule Ecto.Adapters.Mnesia do
   @impl Ecto.Adapter.Storage
   defdelegate storage_status(config), to: Storage, as: :status
 
+  # ecto_sql is optional: an application that does not migrate compiles
+  # without it, and without a warning.
+  if Code.ensure_loaded?(Ecto.Adapter.Migration) do
+    @behaviour Ecto.Adapter.Migration
+
+    # :mnesia.create_table/2 inside a transaction aborts with
+    # nested_transaction.
+    @impl Ecto.Adapter.Migration
+    def supports_ddl_transaction?, do: false
+
+    @impl Ecto.Adapter.Migration
+    defdelegate execute_ddl(meta, command, options), to: Mnesia.DDL
+
+    # One migrator at a time over the nodes of the repository, which share
+    # Mnesia's schema. :global.trans/3 retries until it has the lock.
+    @impl Ecto.Adapter.Migration
+    def lock_for_migrations(%{nodes: nodes}, options, function) do
+      resource = {__MODULE__, :migrations, Keyword.fetch!(options, :migration_source)}
+      :global.trans({resource, self()}, function, nodes)
+    end
+  end
+
   ###
   ### Priv
   ###
