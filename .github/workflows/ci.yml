@@ -157,7 +157,7 @@ jobs:
 
   # An application, not the adapter's tests: examples/blog creates its
   # storage, migrates, runs its tests in a VM started after the migrations,
-  # and rolls back (docs/migrations.md §6.5).
+  # and rolls back (docs/migrations.md §5.5).
   example:
     name: examples/blog migrates, runs and rolls back
     runs-on: ubuntu-24.04

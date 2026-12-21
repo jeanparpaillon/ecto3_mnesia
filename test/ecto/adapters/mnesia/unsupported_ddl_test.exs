@@ -15,7 +15,7 @@ defmodule Ecto.Adapters.Mnesia.UnsupportedDDLTest do
   @loaded :unsupported_ddl_loaded
   @storage %{path: "./mnesia.test"}
 
-  # Every option of docs/migrations.md §6.3 that a migration can give,
+  # Every option of docs/migrations.md §5.3 that a migration can give,
   # nulls_distinct excepted: only a unique index takes it, which raises.
   defmodule EveryOption do
     use Ecto.Migration

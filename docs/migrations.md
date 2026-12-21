@@ -1,14 +1,17 @@
 # Migrations
 
 How `mix ecto.migrate` and `mix ecto.rollback` of ecto_sql create and drop
-the tables of an application on Mnesia. It is the design of feature
+the tables of an application on Mnesia, and why the code does it the way it
+does. It was the design of feature
 [#11](https://github.com/jeanparpaillon/ecto3_mnesia/issues/11), part of the
-story [#9](https://github.com/jeanparpaillon/ecto3_mnesia/issues/9);
-[docs/ecto-versions.md](ecto-versions.md) (feature #10) comes first.
+story [#9](https://github.com/jeanparpaillon/ecto3_mnesia/issues/9), and stays
+until the guide on migrations
+([#13](https://github.com/jeanparpaillon/ecto3_mnesia/issues/13)) holds what
+users need; the rationale stays here. The README's section on migrations is
+what users read today.
 
-Lines of code are cited at commit
-[`fb483dc`](https://github.com/jeanparpaillon/ecto3_mnesia/tree/fb483dc0ce87348d966e1f8f9336e2de05333bf4).
-ecto_sql is read at 3.11.3 and 3.15.0, which agree on everything cited here.
+ecto_sql is read at 3.11.3 and 3.15.0, which agree on everything cited here,
+`%Table{modifiers: …}` excepted: 3.11 has no such field.
 
 ## 1. Goal
 
@@ -55,36 +58,7 @@ the repository, as follows:
 5. **`supports_ddl_transaction?/0`**: when true, each migration runs inside
    `repo.transaction/2`.
 
-## 3. What stands in the way today
-
-- **The layout of a record comes from the schema module.**
-  [`Source.new/2`](https://github.com/jeanparpaillon/ecto3_mnesia/blob/fb483dc0ce87348d966e1f8f9336e2de05333bf4/lib/ecto/adapters/mnesia/source.ex#L31-L52)
-  takes the attributes from the schema's fields, in their order, and the
-  record name from the schema module (or `__record_name__/0`). A table made by
-  a migration knows no schema, and Mnesia refuses a record whose first element
-  is not the table's record name: `{:aborted, {:bad_type, …}}` (tried). The
-  rows of `schema_migrations` are written through ecto_sql's own schema
-  module, which no migration can name.
-- **A query without a schema crashes the adapter's connection.** `Source.new/2`
-  calls `nil.__schema__/1` inside the `handle_call/3` of
-  [`Connection`](https://github.com/jeanparpaillon/ecto3_mnesia/blob/fb483dc0ce87348d966e1f8f9336e2de05333bf4/lib/ecto/adapters/mnesia/connection.ex#L54-L68),
-  which dies (tried with `from(m in "table", select: m.version)`).
-- **`type/2` is not translated**: `where: m.version == type(^v, :integer)`
-  raises a `RuntimeError` in `Query.Qlc` (tried).
-- **DDL cannot run in a transaction**: `:mnesia.create_table/2` and
-  `:mnesia.add_table_index/2` inside `:mnesia.transaction/1` abort with
-  `nested_transaction` (tried).
-- **Foreign keys are stored as schema-based structs.**
-  [`Constraint.ForeignKey`](https://github.com/jeanparpaillon/ecto3_mnesia/blob/fb483dc0ce87348d966e1f8f9336e2de05333bf4/lib/ecto/adapters/mnesia/constraint/foreign_key.ex)
-  is built from a `belongs_to` of a schema, and the `%Source{}` of both ends is
-  written as is in `mnesia_constraints`. `references(:posts)` names a table.
-- **At start, only the adapter's own tables are waited for**
-  ([`Storage.wait_for_tables/2`](https://github.com/jeanparpaillon/ecto3_mnesia/blob/fb483dc0ce87348d966e1f8f9336e2de05333bf4/lib/ecto/adapters/mnesia/storage.ex#L49-L52)),
-  plus those `Migrator.run/3` was told to wait for. A table on disc is loaded
-  after Mnesia starts; reading it before then aborts with `no_exists`.
-- ecto_sql is not a dependency.
-
-## 4. Prior art
+## 3. Prior art
 
 - **ecto_mnesia** (Nebo15, Ecto 2,
   [`EctoMnesia.Storage.Migrator`](https://hex.pm/packages/ecto_mnesia/0.9.1)):
@@ -97,7 +71,7 @@ the repository, as follows:
   in `table(:my_table, options: [capped: true, size: 1024])`; what has no
   meaning for the store is not supported rather than emulated.
 
-## 5. Decisions
+## 4. Decisions
 
 - **The table gives the layout; the schema gives the fields.** A `Source` is
   built from `:mnesia.table_info/2` (`record_name`, `attributes`) and, when
@@ -112,27 +86,31 @@ the repository, as follows:
   `{:ecto3_mnesia, %{version: 1, primary_key: [atom()], indexes: %{name => [atom()]}}}`:
   the columns of the primary key in order (Mnesia knows only the first
   attribute as key) and the Ecto indexes. A table without it (0.3, old API)
-  takes its primary key from the schema, as today. The map is versioned
-  because it is persisted: a later release reads every version before it.
-- **Composite primary keys keep today's layout**: more than one primary key
-  column makes `__key__` the first attribute, holding the tuple of the keys
-  in the order of the migration, as `Source` does for a schema.
-- **A table needs a primary key.** Mnesia keys a record by its first
-  attribute; a table with none would silently keep one row per value of its
-  first column. `create table(…, primary_key: false)` with no
-  `primary_key: true` column raises.
+  takes its primary key from the schema. The map is versioned because it is
+  persisted: a later release reads every version before it.
+- **Composite primary keys keep the layout of the old API**: more than one
+  primary key column makes `__key__` the first attribute, holding the tuple
+  of the keys in the order of the migration, as `Source` does for a schema. A
+  single key is put first, wherever the migration adds it.
+- **A table needs a primary key**, and a column beside it. Mnesia keys a
+  record by its first attribute; a table with none would silently keep one
+  row per value of its first column. `create table(…, primary_key: false)`
+  with no `primary_key: true` column raises, and so does a table of its key
+  alone, which Mnesia refuses (`bad_type`).
 - **Queries without a schema** read any attribute by name: `Repo.all`,
   `delete_all`, `select`, `where`. Writes without a schema are out (§1).
 - **`type/2`** in a query is its inner expression: Mnesia stores terms, and
   Ecto has already cast the parameter.
-- **`supports_ddl_transaction?/0` is `false`**, as ecto_mnesia's, because of
-  `nested_transaction`. Issue #5 proposed `true`; the plan departs from it.
+- **`supports_ddl_transaction?/0` is `false`**, as ecto_mnesia's:
+  `:mnesia.create_table/2` and `:mnesia.add_table_index/2` inside
+  `:mnesia.transaction/1` abort with `nested_transaction`, and so does DDL in
+  `Repo.transaction/2`. Issue #5 proposed `true`.
 - **`lock_for_migrations/3` is `:global.trans/3`** on
   `{{Ecto.Adapters.Mnesia, :migrations, migration_source}, self()}`, over the
   `nodes` of the repository: one migrator at a time across the cluster, which
   is what Mnesia's schema is shared by. It returns what the function returns.
 - **What Mnesia can never do is passed over; what 1.0 will do raises until
-  then.** Passed over (§6.3): SQL-only options. Raised, `ArgumentError` naming
+  then.** Passed over (§5.3): SQL-only options. Raised, `ArgumentError` naming
   the command and #12: `alter`, `unique: true`, `create constraint`,
   `:cascade`. Always raised: a raw string to `execute/1`, which cannot be
   run and must not be skipped, since the migration's later steps may depend
@@ -145,67 +123,71 @@ the repository, as follows:
   keyword list, as mongodb_ecto does: `disc_copies`, `ram_copies`,
   `disc_only_copies`, `type` (`:set` or `:ordered_set`; `:bag` breaks the
   primary key and raises), `load_order`, `majority`, `storage_properties`,
-  `local_content`, `access_mode`. The default is
+  `local_content`, `access_mode`; any other key raises. The default is
   `disc_copies: <nodes of the repository>, type: :ordered_set`, as the old
   API's. A string in `options` is SQL and is passed over. ecto_sql types
-  `options` as a string: dialyzer may warn in the application; the guide says
-  so.
-- **`references` registers a foreign key**, checked on insert and update as
-  today's. The new form names tables and columns, not `%Source{}`: the
-  sources are built when the constraint is checked, so a later `alter` (#12)
-  cannot leave them stale. Today's form, already persisted by the old API,
-  is still read. `on_delete` and `on_update` other than `:nothing` are passed
-  over with a warning until #12, whatever `:unsupported_ddl` says: they are
-  not unsupported, only not yet.
+  `options` as a string: dialyzer may warn in the application, which the
+  guide (#13) is to say.
+- **`references` registers a foreign key**, `Constraint.Reference`, checked
+  on insert and update as those of the old API. It names tables and columns,
+  not `%Source{}`: the sources are built when the constraint is checked, so a
+  later `alter` (#12) cannot leave them stale. `Constraint.ForeignKey`,
+  persisted by the old API with the `%Source{}` of both ends, is still read.
+  Both structs are persisted: fields are added, never renamed or removed.
+  `on_delete` and `on_update` other than `:nothing` are passed over with a
+  warning until #12, whatever `:unsupported_ddl` says: they are not
+  unsupported, only not yet.
 - **Dropping a table** deletes it, its row in `mnesia_id_seq` and its rows in
   `mnesia_constraints`. A foreign key of another table pointing to it is left
   to #12 (`:restrict` and `:cascade`).
 - **At start, the repository waits for every table of the schema**
   (`:mnesia.system_info(:tables)`), within the repository's `timeout`, not
-  only the adapter's own.
+  only the adapter's own, and fails to start otherwise.
 - **ecto_sql is an optional dependency, `~> 3.11`**, as Ecto. The adapter
   declares `@behaviour Ecto.Adapter.Migration` and defines its callbacks only
   when `Ecto.Adapter.Migration` is loaded, so an application without
-  ecto_sql compiles without warnings. An application that migrates depends on
-  ecto_sql itself.
+  ecto_sql compiles without warnings; nothing else of `lib/` may need
+  ecto_sql, and the adapter is built with and without it. An application that
+  migrates depends on ecto_sql itself.
 
-## 6. Design
+## 5. Design
 
-### 6.1 Source from a table
+### 5.1 Source from a table
 
 `Source.new/2` takes its `record_name`, `attributes` and `index` from
 `:mnesia.table_info/2`, and its primary key from the table property, or from
 the schema when there is none. With a schema, `source_field` and `loaded`
-come from the schema as today; without one, every attribute but `__key__` is
-a field of the same name, and a row is a list of values in the order
-selected. The building moves out of `Connection.handle_call/3` into the
-caller, so an error in it raises in the process that queried. The
-`Connection.source/1` call and its ETS table, which is read and never
-written, go; caching the sources is #7's to decide.
+come from the schema; without one, every attribute but `__key__` is a field
+of the same name, and a row is a list of values in the order selected. It is
+built in the caller, not in `Connection`, so an error in it raises in the
+process that queried, where it used to kill the connection; caching the
+sources is #7's to decide.
 
 Ecto caches the prepared query per repository, and the prepared query holds
 the layout of its tables: a table dropped and created again with its
-attributes in another order is read with the old positions, silently (tried,
-once 2.1 was done). Every DDL command therefore empties Ecto's query cache,
-the ETS table `adapter_meta.cache` that `execute_ddl/3` is given.
+attributes in another order is read with the old positions, silently.
+Every DDL command therefore empties Ecto's query cache, the ETS table
+`adapter_meta.cache` that `execute_ddl/3` is given.
 
 `%Source{}` is persisted inside the foreign keys of the old API: its fields
 keep their names, and new ones are added, not renamed.
 
-### 6.2 The migration commands
+### 5.2 The migration commands
 
 `execute_ddl/3` lives in a module of its own (`Ecto.Adapters.Mnesia.DDL`,
-internal) and runs outside any transaction:
+internal) and runs outside any transaction. It first plans a command, then
+runs it: what it passes over is known before anything is done, so that
+`:raise` leaves nothing half applied.
 
 | Command | Mnesia |
 |---|---|
-| `{:create, table, subcommands}` | `create_table/2` with the attributes of the `:add` subcommands in order (`__key__` first if the key is composite), record name the table's name, the options of §5; `write_table_property/2`; `wait_for_tables/2` |
-| `{:create_if_not_exists, …}` | the same, `:ok` when it exists, whatever its layout (as in SQL) |
+| `{:create, table, subcommands}` | `create_table/2` with the attributes of the `:add` subcommands in order (`__key__` first if the key is composite, the single key first otherwise), record name the table's name, the options of §4, the table property; `wait_for_tables/2` |
+| `{:create_if_not_exists, …}` | the same, `:ok` when it exists, whatever its layout, as in SQL: not to be "fixed" |
 | `{:drop, table, :restrict}` | `delete_table/1`, then its rows of `mnesia_id_seq` and `mnesia_constraints` |
 | `{:drop_if_exists, table, :restrict}` | the same, `:ok` when it does not exist |
 | `{:create, index}`, `{:create_if_not_exists, index}` | `add_table_index/2` for each column not yet indexed; the index's name and columns added to the table property |
 | `{:drop, index, :restrict}`, `{:drop_if_exists, …}` | the name removed from the property; `del_table_index/2` for each column no other Ecto index of the table still uses |
-| `{:add, column, %Reference{}, opts}` in a `create` | a column, and a foreign key registered after the table is created |
+| `{:add, column, %Reference{}, opts}` in a `create` | a column, and a foreign key registered after the table is created; the referenced table and column are checked before |
 | `{:alter, …}`, `unique: true`, `{:create, %Constraint{}}`, `:cascade` | `ArgumentError`, until #12 |
 | a raw string | `ArgumentError` |
 
@@ -213,7 +195,7 @@ Indexes are counted by column because Mnesia has one index per attribute and
 no name: two Ecto indexes sharing a column must not lose it when one is
 dropped.
 
-### 6.3 Options passed over
+### 5.3 Options passed over
 
 Under `:unsupported_ddl`, one log per option met, naming the table, the
 column or index, and the option:
@@ -230,18 +212,27 @@ column or index, and the option:
   the direction of a column (`{:desc, :title}`); a column given as an SQL
   expression (a string) raises;
 - **reference:** `on_delete` and `on_update` other than `:nothing` (always
-  warned, §5), `validate`, `match`, `with`, `prefix`.
+  warned, §4), `validate`, `match`, `with`, `prefix`.
 
-The list is the table of the guide, and a test walks it.
+`unsupported_ddl_test.exs` walks the list; the guide (#13) is to give it as a
+table.
 
-### 6.4 Lock, transactions, start
+### 5.4 Lock, transactions, start
 
 `lock_for_migrations/3` and `supports_ddl_transaction?/0` as decided. At
-start, `Connection` waits for all tables of `:mnesia.system_info(:tables)`
-but `schema`; `Migrator.run/3`'s `sync` option becomes useless and goes with
-the old API in #12.
+start, `Connection` waits in `init/1` for all tables of
+`:mnesia.system_info(:tables)` but `schema`: a query checks nothing out, and
+read a table on disc before it was loaded. `Migrator.run/3`'s `sync` option
+is useless since, and goes with the old API in #12.
 
-### 6.5 The example
+Mnesia writes a transaction to its log, which reaches the disc when Mnesia
+stops, or later; the schema (tables, indexes, properties) is written at
+once. `mix ecto.migrate` stops the repository through
+`Ecto.Migrator.with_repo/3`, and Mix then halts the VM without stopping
+Mnesia: the versions and foreign keys written last were lost. `Connection`
+traps exits, and its `terminate/2` calls `:mnesia.sync_log/0`.
+
+### 5.5 The example
 
 `examples/blog`, a Mix project of its own that depends on the repository by
 path, on `ecto ~> 3.15` and `ecto_sql ~> 3.15`, with a repository on Mnesia
@@ -250,13 +241,14 @@ and three migrations: `posts`, `comments` (referencing `posts`, an index on
 the migrations, insert, read with a preload, and check the foreign key. CI
 runs, in it: `mix ecto.create`, `mix ecto.migrate`, `mix test`,
 `mix ecto.rollback --all`, then checks that only `schema_migrations` and the
-adapter's own tables are left. The example is what the guide (#13) quotes and
-what the release (#14) installs from Hex.
+adapter's own tables are left, empty (`scripts/rolled_back.exs`). The
+example is what the README quotes, what the guide (#13) is to quote, and what
+the release (#14) is to install from Hex.
 
-## 7. Tests
+## 6. Tests
 
-- ExUnit in the repository, against Mnesia, for each command of §6.2 and
-  each option of §6.3, through `Ecto.Migrator.run/4` with migration modules
+- ExUnit in the repository, against Mnesia, for each command of §5.2 and
+  each option of §5.3, through `Ecto.Migrator.run/4` with migration modules
   defined in the tests, not by calling `execute_ddl/3` directly, so that
   what ecto_sql sends is what is tested.
 - A table created by a migration with its columns in another order than the
@@ -265,28 +257,18 @@ what the release (#14) installs from Hex.
 - Queries without a schema: `select`, `where` with `type/2`, `delete_all`.
 - Two migrators at once (two processes, one `:global` lock): the second waits,
   then finds the first's version recorded.
-- The example in CI (§6.5).
+- A query run before a table is dropped and created again with another
+  layout, run again: it reads the new one.
+- A repository started after Mnesia, beside a table on disc large enough not
+  to be loaded yet: it waits for it.
+- The example in CI (§5.5). A test that migrates and queries in the same VM
+  proves neither that a restarted application finds its tables, nor that
+  what the migration wrote reached the disc: the example does.
 
-## 8. Checks
+## 7. Checks
 
-Each task passes, on the newest toolchain, `mix compile --warnings-as-errors`
-with and without ecto_sql in the dependencies, `mix test`,
-`mix format --check-formatted`, `mix credo --strict`, `mix dialyzer`, and the
-CI of task 1.4. The lowest job of 1.4 resolves ecto_sql 3.11 with Ecto 3.11.
-
-## 9. Tasks
-
-Workstream 2 — Migrations, repository ecto3_mnesia.
-
-| Task | Outcome | Requires |
-|---|---|---|
-| 2.1 | A table's layout is read from Mnesia: records written with the table's record name and attributes, mapped to a schema by name, or read without a schema; `type/2` in queries; the source built in the caller, not in `Connection` | 1.2 |
-| 2.2 | `mix ecto.migrate` and `mix ecto.rollback` run on Mnesia: ecto_sql optional, `schema_migrations` created, versions recorded and removed, `lock_for_migrations/3` (#4), `supports_ddl_transaction?/0` (#5) | 2.1 |
-| 2.3 | Migrations create and drop tables and indexes: the commands of §6.2 but references, the table property, Mnesia options, the passing over of §6.3 under `:unsupported_ddl`, the "not yet" errors; at start, every table is waited for | 2.2 |
-| 2.4 | `references` in a migration registers a foreign key: the form by names, checked on insert and update, removed with its table | 2.3 |
-| 2.5 | `examples/blog` migrates, runs and rolls back in CI; the README's section on migrations | 2.4, 1.4 |
-
-Issues #4 and #5 are 2.2's; #6 (`execute_ddl/3`) is 2.3 and 2.4, its
-`alter`, unique indexes and constraints going to #12.
-
-The feature is done when the job of 2.5 is green.
+A change here passes, on the newest toolchain, `mix compile
+--warnings-as-errors` with and without ecto_sql in the dependencies,
+`mix test`, `mix format --check-formatted`, `mix credo --strict`,
+`mix dialyzer`, and CI, whose lowest job resolves ecto_sql 3.11 with
+Ecto 3.11.

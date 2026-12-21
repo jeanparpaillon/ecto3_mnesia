@@ -3,7 +3,7 @@
 if Code.ensure_loaded?(Ecto.Adapter.Migration) do
   defmodule Ecto.Adapters.Mnesia.DDL do
     @moduledoc false
-    # The commands of a migration, run on Mnesia (docs/migrations.md §6.2).
+    # The commands of a migration, run on Mnesia (docs/migrations.md §5.2).
     # Never inside a transaction: :mnesia.create_table/2 in one aborts with
     # nested_transaction, which is why the adapter's
     # supports_ddl_transaction?/0 is false.
@@ -24,8 +24,9 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
     @constraints :mnesia_constraints
 
     # What a SQL database makes of a table, a column or an index, and Mnesia
-    # has no use for (§6.3): passed over under :unsupported_ddl. The type of a
-    # column is never warned about: Mnesia keeps none, and the guide says so.
+    # has no use for (docs/migrations.md §5.3): passed over under
+    # :unsupported_ddl. The type of a column is never warned about: Mnesia
+    # keeps none, and the README says so.
     @table_options [:prefix, :comment, :engine, :modifiers]
     @column_options [
       :default,
