@@ -83,11 +83,15 @@ the repository, as follows:
   read the same way.
 - **Metadata of the adapter is a table property.** What Mnesia does not keep
   is written with `:mnesia.write_table_property/2` as
-  `{:ecto3_mnesia, %{version: 1, primary_key: [atom()], indexes: %{name => [atom()]}}}`:
-  the columns of the primary key in order (Mnesia knows only the first
-  attribute as key) and the Ecto indexes. A table without it (0.3, old API)
+  `{:ecto3_mnesia, %{version: 2, primary_key: [atom()], indexes: %{name =>
+  %{columns: [atom()], unique: boolean(), nulls_distinct: boolean()}},
+  defaults: %{}}}`: the columns of the primary key in order (Mnesia knows
+  only the first attribute as key) and the Ecto indexes
+  (`Ecto.Adapters.Mnesia.Property`). A table without it (0.3, old API)
   takes its primary key from the schema. The map is versioned because it is
-  persisted: a later release reads every version before it.
+  persisted: a later release reads every version before it. Version 1
+  (2.3 to 4.1) held an index as its columns, none unique; it is read as
+  version 2, and written back as one by the next command on its table.
 - **Composite primary keys keep the layout of the old API**: more than one
   primary key column makes `__key__` the first attribute, holding the tuple
   of the keys in the order of the migration, as `Source` does for a schema. A
@@ -111,7 +115,7 @@ the repository, as follows:
   is what Mnesia's schema is shared by. It returns what the function returns.
 - **What Mnesia can never do is passed over; what 1.0 will do raises until
   then.** Passed over (§5.3): SQL-only options. Raised, `ArgumentError` naming
-  the command and #12: `alter`, `unique: true`, `create constraint`,
+  the command and #12: `alter`, `create constraint`,
   `:cascade`. Always raised: a raw string to `execute/1`, which cannot be
   run and must not be skipped, since the migration's later steps may depend
   on it.
@@ -188,10 +192,12 @@ runs it: what it passes over is known before anything is done, so that
 | `{:create_if_not_exists, …}` | the same, `:ok` when it exists, whatever its layout, as in SQL: not to be "fixed" |
 | `{:drop, table, :restrict}` | `delete_table/1`, then its rows of `mnesia_id_seq` and `mnesia_constraints` |
 | `{:drop_if_exists, table, :restrict}` | the same, `:ok` when it does not exist |
-| `{:create, index}`, `{:create_if_not_exists, index}` | `add_table_index/2` for each column not yet indexed; the index's name and columns added to the table property |
+| `{:create, index}`, `{:create_if_not_exists, index}` | `add_table_index/2` for each column not yet indexed; the index's name and columns added to the table property. A unique one then scans the records, and is dropped again on a duplicate (docs/schema-changes.md §4.2) |
+| `{:rename, index, name}` | the name changed in the property |
 | `{:drop, index, :restrict}`, `{:drop_if_exists, …}` | the name removed from the property; `del_table_index/2` for each column no other Ecto index of the table still uses |
 | `{:add, column, %Reference{}, opts}` in a `create` | a column, and a foreign key registered after the table is created; the referenced table and column are checked before |
-| `{:alter, …}`, `unique: true`, `{:create, %Constraint{}}`, `:cascade` | `ArgumentError`, until #12 |
+| `{:alter, …}`, `{:create, %Constraint{}}`, `:cascade` | `ArgumentError`, until #12 |
+| a unique index with `where:` | `ArgumentError`: a partial index is SQL |
 | a raw string | `ArgumentError` |
 
 Indexes are counted by column because Mnesia has one index per attribute and
@@ -210,8 +216,8 @@ column or index, and the option:
   and the column's type, which Mnesia does not keep: the type is never
   warned about, it is documented. `timestamps()` gives its columns
   `null: false`, so it is passed over twice under `:warn`;
-- **index:** `concurrently`, `using`, `include`, `only`, `nulls_distinct`,
-  `where` (the column is indexed whole), `comment`, `options`, `prefix`, and
+- **index:** `concurrently`, `using`, `include`, `only`,
+  `where` of an index that is not unique (the column is indexed whole), `comment`, `options`, `prefix`, and
   the direction of a column (`{:desc, :title}`); a column given as an SQL
   expression (a string) raises;
 - **reference:** `on_delete` and `on_update` other than `:nothing` (always

@@ -67,6 +67,8 @@ defmodule Ecto.Adapters.Mnesia do
     * `Repo.delete_all/2` of a query with a `select` deletes by the first
       value selected, which must be the primary key.
     * Migrations do not run in a transaction: each command runs on its own.
+    * Writes to a table with a unique index are serialised: the adapter checks
+      the index, and its check locks the whole table.
     * There is no sandbox for tests: `Ecto.Adapters.SQL.Sandbox` is SQL's.
     * Mnesia runs a transaction again when it meets a lock conflict: a side
       effect inside `Repo.transaction/2` may happen more than once.
@@ -107,6 +109,7 @@ defmodule Ecto.Adapters.Mnesia do
   alias Ecto.Adapters.Mnesia.Config
   alias Ecto.Adapters.Mnesia.Connection
   alias Ecto.Adapters.Mnesia.Constraint
+  alias Ecto.Adapters.Mnesia.Constraint.Unique
   alias Ecto.Adapters.Mnesia.Query
   alias Ecto.Adapters.Mnesia.Record
   alias Ecto.Adapters.Mnesia.Source
@@ -501,9 +504,8 @@ defmodule Ecto.Adapters.Mnesia do
            |> answers.(params)
            |> Enum.map(&new_record.(&1, params))
            |> Enum.map(fn record ->
-             with :ok <- :mnesia.write(source.table, record, :write) do
-               Record.to_schema(record, source)
-             end
+             :ok = write!(source, record)
+             Record.to_schema(record, source)
            end)
          end) do
       {time, {:atomic, result}} ->
@@ -598,15 +600,9 @@ defmodule Ecto.Adapters.Mnesia do
   end
 
   defp do_insert(params, source) do
-    params = Record.gen_id(params, source)
-
-    with {:constraints, []} <- {:constraints, Constraint.check(source, params)},
-         record = Record.new(params, source),
-         :ok <- :mnesia.write(source.table, record, :write) do
-      [record]
-    else
-      {:constraints, constraints} -> :mnesia.abort({:invalid, constraints})
-    end
+    record = params |> Record.gen_id(source) |> Record.new(source)
+    :ok = write!(source, record)
+    [record]
   end
 
   # The key of Mnesia is the first element after the record name, whatever
@@ -631,14 +627,19 @@ defmodule Ecto.Adapters.Mnesia do
 
   defp do_update(record, updates, source) do
     updated = Record.update(record, updates, source)
+    :ok = write!(source, updated)
+    updated
+  end
 
-    params = Record.select(updated, source.attributes, source)
+  # Every write of a record goes through here, in its transaction: the
+  # foreign keys of its table and its unique indexes are checked, and a
+  # violation aborts with all of them, which Ecto reads as constraint errors.
+  defp write!(source, record) do
+    params = Record.select_all(record, source)
 
-    with {:constraints, []} <- {:constraints, Constraint.check(source, params)},
-         :ok <- :mnesia.write(source.table, updated, :write) do
-      updated
-    else
-      {:constraints, constraints} -> :mnesia.abort({:invalid, constraints})
+    case Constraint.check(source, params) ++ Unique.check(source, record) do
+      [] -> :mnesia.write(source.table, record, :write)
+      violated -> :mnesia.abort({:invalid, violated})
     end
   end
 

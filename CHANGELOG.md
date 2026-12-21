@@ -56,8 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   table drops its counters of ids and its constraints. What Mnesia has no use
   for (`null`, `default`, `comment`, `concurrently`, …) is passed over, as the
   repository's `:unsupported_ddl` says: `:warn` (the default) logs a warning
-  for each, `:ignore` does not, `:raise` raises. `alter`, unique indexes,
-  constraints, `:cascade` and SQL given to `execute/1` raise
+  for each, `:ignore` does not, `:raise` raises. `alter`, constraints,
+  `:cascade` and SQL given to `execute/1` raise
 * A repository starts once every table of Mnesia is loaded, within its
   `:timeout`, or fails to start: a table on disc was read before it was
   loaded, and the query aborted
@@ -83,6 +83,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repository starts, and checked as those of `references/2`
 * A query or a write on a table that does not exist raises
   `Ecto.Adapters.Mnesia.Error` with `{:no_exists, table}`
+* `create unique_index` in a migration: insert, update and `update_all`
+  refuse a record whose values another record has, `{:unique, name}` for
+  `unique_constraint/3`, named as ecto_sql names the index. `nil` is
+  distinct from `nil` unless `nulls_distinct: false`; an index that holds
+  the primary key is never checked. Creating one raises on a duplicate
+  already in the table, and leaves no index; `where:` raises. Writes to a
+  table with a unique index are serialised: the check locks the table.
+  `rename` of an index renames it
+* `update_all` checks the foreign keys and the unique indexes of the records
+  it writes, and raises `Ecto.Adapters.Mnesia.Error` with
+  `{:invalid, constraints}` on a violation, writing none of them
+* The table property `:ecto3_mnesia` is version 2: an index records whether
+  it is unique. Version 1 is still read; a build before this one raises on
+  version 2
 * Fix: starting a repository no longer restarts Mnesia when its directory is
   configured as a relative path
 * Fix: `Repo.update_all/3` with a parameter in its `where` updates the rows

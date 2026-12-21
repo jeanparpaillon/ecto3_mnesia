@@ -1,6 +1,8 @@
 defmodule Ecto.Adapters.Mnesia.Source do
   @moduledoc false
 
+  alias Ecto.Adapters.Mnesia.Property
+
   defstruct table: nil,
             schema: nil,
             loaded: nil,
@@ -132,7 +134,7 @@ defmodule Ecto.Adapters.Mnesia.Source do
     case table_layout(table) do
       {:ok, record_name, attributes, properties} ->
         check_fields(schema, table, attributes)
-        {record_name, attributes, primary_key(properties, schema, attributes)}
+        {record_name, attributes, primary_key(properties, table, schema, attributes)}
 
       :error ->
         raise Ecto.Adapters.Mnesia.Error, reason: {:no_exists, table}
@@ -164,20 +166,15 @@ defmodule Ecto.Adapters.Mnesia.Source do
   # The table property, written by a migration, knows the primary key; a table
   # of 0.3 or of the old API has none, and the schema says it. Without either,
   # the key of Mnesia, the first attribute, is the only one known.
-  defp primary_key(properties, schema, attributes) do
-    case List.keyfind(properties, :ecto3_mnesia, 0) do
-      {:ecto3_mnesia, %{version: 1, primary_key: primary_key}} ->
+  defp primary_key(properties, table, schema, attributes) do
+    case Property.from_properties(properties, table) do
+      {:ok, %{primary_key: primary_key}} ->
         primary_key
 
-      {:ecto3_mnesia, other} ->
-        raise ArgumentError,
-              "unknown metadata of ecto3_mnesia in a table: #{inspect(other)}, " <>
-                "written by a later version"
-
-      nil when schema != nil ->
+      :error when schema != nil ->
         schema_primary_key(schema)
 
-      nil ->
+      :error ->
         case attributes do
           [:__key__ | _] -> []
           [key | _] -> [key]

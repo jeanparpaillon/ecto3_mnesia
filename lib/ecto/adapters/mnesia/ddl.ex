@@ -10,15 +10,11 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
 
     alias Ecto.Adapters.Mnesia.Constraint, as: Constraints
     alias Ecto.Adapters.Mnesia.Error
+    alias Ecto.Adapters.Mnesia.Property
     alias Ecto.Migration.Constraint
     alias Ecto.Migration.Index
     alias Ecto.Migration.Reference
     alias Ecto.Migration.Table
-
-    # What Mnesia does not keep, persisted: a later release reads every
-    # version before it.
-    @property :ecto3_mnesia
-    @version 1
 
     @id_seq :mnesia_id_seq
     @constraints :mnesia_constraints
@@ -43,12 +39,13 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
       :fields
     ]
     # With their defaults in %Index{}: an option is met when it is not that.
+    # nulls_distinct is not one: ecto_sql gives it to a unique index only,
+    # which keeps it. Nor is where: of a unique index, which raises.
     @index_options [
       concurrently: false,
       using: nil,
       include: [],
       only: false,
-      nulls_distinct: nil,
       where: nil,
       comment: nil,
       options: nil,
@@ -127,22 +124,36 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
       {table_passed_over(table, name), fn -> drop_table(name, kind) end}
     end
 
-    defp plan(_meta, {_kind, %Index{unique: true}} = command), do: not_yet!(command)
-    defp plan(_meta, {_kind, %Index{unique: true}, _mode} = command), do: not_yet!(command)
     defp plan(_meta, {_kind, %Index{}, :cascade} = command), do: not_yet!(command)
+
+    # A partial index is SQL: a unique one cannot be passed over, as the
+    # records it leaves out would be refused.
+    defp plan(_meta, {_kind, %Index{unique: true, where: where} = index}) when where != nil do
+      raise ArgumentError,
+            "unique index #{elem(index_names(index), 1)} has where: #{inspect(where)}, " <>
+              "an SQL expression: Mnesia cannot check a partial index"
+    end
 
     defp plan(_meta, {kind, %Index{} = index}) when kind in [:create, :create_if_not_exists] do
       {table, name} = index_names(index)
       {columns, directions} = index_columns!(index, name)
+      # nil, the default of ecto_sql, is SQL's: nil is distinct from nil.
+      definition = Property.index(columns, index.unique, index.nulls_distinct != false)
 
       {index_passed_over(index, name) ++ directions,
-       fn -> create_index(table, name, columns, kind) end}
+       fn -> create_index(table, name, definition, kind) end}
     end
 
     defp plan(_meta, {kind, %Index{} = index, :restrict})
          when kind in [:drop, :drop_if_exists] do
       {table, name} = index_names(index)
       {index_passed_over(index, name), fn -> drop_index(table, name, kind) end}
+    end
+
+    defp plan(_meta, {:rename, %Index{} = index, new_name}) do
+      {table, name} = index_names(index)
+      new_name = if is_binary(new_name), do: String.to_atom(new_name), else: new_name
+      {[], fn -> rename_index(table, name, new_name) end}
     end
 
     defp plan(_meta, {:alter, %Table{}, _subcommands} = command), do: not_yet!(command)
@@ -243,11 +254,10 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
     end
 
     defp create_table(name, kind, attributes, primary_key, options, timeout) do
-      metadata = %{version: @version, primary_key: primary_key, indexes: %{}}
+      property = Property.user_property(Property.new(primary_key))
 
       options =
-        [attributes: attributes, record_name: name, user_properties: [{@property, metadata}]] ++
-          options
+        [attributes: attributes, record_name: name, user_properties: [property]] ++ options
 
       case :mnesia.create_table(name, options) do
         {:atomic, :ok} -> wait_for_table(name, timeout)
@@ -373,7 +383,7 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
       end
     end
 
-    defp create_index(table, name, columns, kind) do
+    defp create_index(table, name, %{columns: columns} = index, kind) do
       attributes = attributes_of!(table)
       metadata = metadata!(table, attributes)
 
@@ -396,7 +406,78 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
 
         indexes ->
           for column <- indexed(columns, attributes), do: add_index!(table, column)
-          write_metadata!(table, %{metadata | indexes: Map.put(indexes, name, columns)})
+          write_metadata!(table, %{metadata | indexes: Map.put(indexes, name, index)})
+          check_unique!(table, name, index, attributes, metadata.primary_key)
+      end
+    end
+
+    # The property is written first: from then on every write is checked, and
+    # a record written during the scan is checked by the scan or by the
+    # write. A duplicate found leaves no index behind.
+    defp check_unique!(table, name, %{unique: true, columns: columns} = index, attributes, key) do
+      # One that holds the primary key: no two records share it.
+      case key -- columns != [] and duplicate(table, index, attributes) do
+        falsy when falsy in [false, nil] ->
+          :ok
+
+        values ->
+          drop_index(table, name, :drop)
+
+          raise ArgumentError,
+                "unique index #{name} cannot be created: more than one record of table " <>
+                  "#{table} holds #{inspect(Enum.zip(columns, values))}"
+      end
+    end
+
+    defp check_unique!(_table, _name, _index, _attributes, _primary_key), do: :ok
+
+    # O(n), with every value seen kept: what a migration does once. The read
+    # lock of foldl on the whole table holds the writes until the scan ends.
+    defp duplicate(table, %{columns: columns, nulls_distinct: nulls_distinct}, attributes) do
+      positions = Enum.map(columns, fn column -> position(attributes, column) end)
+
+      {:atomic, {_seen, duplicate}} =
+        :mnesia.transaction(fn ->
+          :mnesia.foldl(
+            fn
+              _record, {_seen, values} = found when values != nil ->
+                found
+
+              record, {seen, nil} ->
+                values = Enum.map(positions, &elem(record, &1))
+
+                cond do
+                  nulls_distinct and nil in values -> {seen, nil}
+                  MapSet.member?(seen, values) -> {seen, values}
+                  true -> {MapSet.put(seen, values), nil}
+                end
+            end,
+            {MapSet.new(), nil},
+            table
+          )
+        end)
+
+      duplicate
+    end
+
+    # The first element of a record is its record name.
+    defp position(attributes, column),
+      do: Enum.find_index(attributes, &(&1 == column)) + 1
+
+    defp rename_index(table, name, new_name) do
+      attributes = attributes_of!(table)
+      metadata = metadata!(table, attributes)
+
+      case metadata.indexes do
+        %{^new_name => _} ->
+          raise ArgumentError, "index #{new_name} already exists on table #{table}"
+
+        %{^name => index} = indexes ->
+          indexes = indexes |> Map.delete(name) |> Map.put(new_name, index)
+          write_metadata!(table, %{metadata | indexes: indexes})
+
+        _indexes ->
+          raise ArgumentError, "there is no index #{name} on table #{table}"
       end
     end
 
@@ -424,8 +505,8 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
 
         # Mnesia has one index per attribute, and no name: a column another
         # Ecto index still uses keeps its own.
-        {columns, indexes} ->
-          kept = indexes |> Map.values() |> List.flatten()
+        {%{columns: columns}, indexes} ->
+          kept = indexes |> Map.values() |> Enum.flat_map(& &1.columns)
           for column <- indexed(columns, attributes) -- kept, do: del_index!(table, column)
           write_metadata!(table, %{metadata | indexes: indexes})
       end
@@ -467,28 +548,24 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
     # A table made by 0.3 or by the old API has no property: its key is its
     # first attribute, unless that is __key__, whose columns only the schema
     # knew.
+    # A property of version 1 is written back as the current version.
     defp metadata!(table, attributes) do
-      case {List.keyfind(:mnesia.table_info(table, :user_properties), @property, 0), attributes} do
-        {{@property, %{version: @version} = metadata}, _attributes} ->
+      case {Property.fetch(table), attributes} do
+        {{:ok, metadata}, _attributes} ->
           metadata
 
-        {{@property, other}, _attributes} ->
-          raise ArgumentError,
-                "unknown metadata of ecto3_mnesia in table #{table}: #{inspect(other)}, " <>
-                  "written by a later version"
-
-        {nil, [:__key__ | _]} ->
+        {:error, [:__key__ | _]} ->
           raise ArgumentError,
                 "table #{table} has a composite key, and was not created by a migration: " <>
                   "its primary key is unknown"
 
-        {nil, [key | _]} ->
-          %{version: @version, primary_key: [key], indexes: %{}}
+        {:error, [key | _]} ->
+          Property.new([key])
       end
     end
 
     defp write_metadata!(table, metadata) do
-      case :mnesia.write_table_property(table, {@property, metadata}) do
+      case :mnesia.write_table_property(table, Property.user_property(metadata)) do
         {:atomic, :ok} -> :ok
         {:aborted, reason} -> raise Error, reason: reason
       end

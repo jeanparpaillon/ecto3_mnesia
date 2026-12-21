@@ -28,7 +28,7 @@ Mnesia is Distributed Database Management System shipped with Erlang runtime. Be
 - [x] Binary ids
 - [ ] Delete without primary key
 - [x] Unique constraint (primary keys)
-- [ ] Unique constraint (arbitrary fields)
+- [x] Unique constraint (arbitrary fields), from a unique index
 - [x] on_conflict (raise, nothing, replace)
 
 3. Associations
@@ -153,12 +153,19 @@ end
   Mnesia options: `disc_copies`, `ram_copies`, `disc_only_copies`, `type`
   (`:set` or `:ordered_set`), `load_order`, `majority`, `storage_properties`,
   `local_content`, `access_mode`.
-- **Indexes** are one Mnesia index per column. A unique index is not
-  supported yet.
+- **Indexes** are one Mnesia index per column.
+- **A unique index** (`create unique_index`) is checked by the adapter on
+  insert, update and `update_all`: a changeset with `unique_constraint/3`
+  gets its error, named as ecto_sql names the index. `nil` is distinct from
+  `nil`, unless the index has `nulls_distinct: false`. Creating one checks
+  the records already in the table, and raises on a duplicate, leaving no
+  index; one with `where:` raises. The check reads the table through an
+  index with a lock on the whole table: **writes to a table with a unique
+  index are serialised**.
 - **`references/2`** registers a foreign key, checked on insert and on update:
   a changeset with `foreign_key_constraint/3` gets its error. `on_delete` and
   `on_update` are not supported yet, and log a warning.
-- **Not supported yet**, and raising: `alter`, unique indexes, constraints,
+- **Not supported yet**, and raising: `alter`, constraints,
   `drop` with `:cascade` ([#12](https://github.com/jeanparpaillon/ecto3_mnesia/issues/12)).
   SQL given to `execute/1` always raises; give it a function.
 - **No transaction.** Mnesia cannot create a table inside one: each command

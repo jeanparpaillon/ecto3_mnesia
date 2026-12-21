@@ -211,7 +211,9 @@ defmodule Ecto.Adapters.Mnesia.DDLTest do
       assert :mnesia.table_info(:ddl_posts, :record_name) == :ddl_posts
       assert :mnesia.table_info(:ddl_posts, :type) == :ordered_set
       assert :mnesia.table_info(:ddl_posts, :disc_copies) == [node()]
-      assert metadata(:ddl_posts) == %{version: 1, primary_key: [:id], indexes: %{}}
+
+      assert metadata(:ddl_posts) ==
+               %{version: 2, primary_key: [:id], indexes: %{}, defaults: %{}}
 
       assert down([{1, CreatePosts}]) == [1]
       refute :ddl_posts in :mnesia.system_info(:tables)
@@ -319,12 +321,15 @@ defmodule Ecto.Adapters.Mnesia.DDLTest do
       up([{1, CreatePosts}, {2, IndexTitleBody}])
 
       assert indexed(:ddl_posts) == [:title, :body]
-      assert metadata(:ddl_posts).indexes == %{posts_both: [:title, :body]}
+
+      assert metadata(:ddl_posts).indexes == %{
+               posts_both: %{columns: [:title, :body], unique: false, nulls_distinct: true}
+             }
 
       down([{1, CreatePosts}, {2, IndexTitleBody}], 1)
 
       assert indexed(:ddl_posts) == []
-      assert metadata(:ddl_posts).indexes == %{}
+      assert index_columns(:ddl_posts) == %{}
     end
 
     test "dropped, keeps a column that another index uses" do
@@ -334,28 +339,28 @@ defmodule Ecto.Adapters.Mnesia.DDLTest do
       up([{4, DropIndexTitle}])
 
       assert indexed(:ddl_posts) == [:title, :body]
-      assert metadata(:ddl_posts).indexes == %{posts_both: [:title, :body]}
+      assert index_columns(:ddl_posts) == %{posts_both: [:title, :body]}
 
       down([{3, IndexTitleBody}], 1)
 
       assert indexed(:ddl_posts) == []
-      assert metadata(:ddl_posts).indexes == %{}
+      assert index_columns(:ddl_posts) == %{}
     end
 
     test "on the key is recorded, and is Mnesia's own" do
       up([{1, CreatePosts}, {2, IndexId}])
 
       assert indexed(:ddl_posts) == []
-      assert metadata(:ddl_posts).indexes == %{ddl_posts_id_index: [:id]}
+      assert index_columns(:ddl_posts) == %{ddl_posts_id_index: [:id]}
     end
 
     test "if not exists, and dropped if exists" do
       up([{1, CreatePosts}, {2, IndexTitle}, {3, IndexIfNotExists}])
-      assert metadata(:ddl_posts).indexes == %{ddl_posts_title_index: [:title]}
+      assert index_columns(:ddl_posts) == %{ddl_posts_title_index: [:title]}
 
       down([{3, IndexIfNotExists}], 1)
       assert indexed(:ddl_posts) == []
-      assert metadata(:ddl_posts).indexes == %{}
+      assert index_columns(:ddl_posts) == %{}
 
       assert up([{4, DropIndexTitleIfExists}]) == [4]
     end
@@ -475,7 +480,6 @@ defmodule Ecto.Adapters.Mnesia.DDLTest do
       for {body, message} <- [
             {quote(do: alter(table(:ddl_posts), do: add(:other, :string))),
              ~r/:alter.*issues\/12/},
-            {quote(do: create(unique_index(:ddl_posts, [:title]))), ~r/unique: true.*issues\/12/},
             {quote(do: create(constraint(:ddl_posts, :positive, check: "id > 0"))),
              ~r/Constraint.*issues\/12/},
             {quote(do: drop(table(:ddl_posts), mode: :cascade)), ~r/:cascade.*issues\/12/},
@@ -503,6 +507,9 @@ defmodule Ecto.Adapters.Mnesia.DDLTest do
         {:mnesia_constraints, _, foreign_key} <- :mnesia.dirty_read(:mnesia_constraints, table),
         do: foreign_key
       )
+
+  defp index_columns(table),
+    do: Map.new(metadata(table).indexes, fn {name, index} -> {name, index.columns} end)
 
   defp metadata(table) do
     {:ecto3_mnesia, metadata} =
