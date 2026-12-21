@@ -99,12 +99,14 @@ defmodule EctoMnesia.MixProject do
       extras: [
         "README.md",
         "guides/getting-started.md",
+        "guides/migrations.md",
+        "guides/mnesia.md",
         "guides/migrate_to_03.md"
       ],
       # The guides of docs/documentation.md join "Guides" as they are
       # written.
       groups_for_extras: [
-        Guides: ["guides/getting-started.md"],
+        Guides: ["guides/getting-started.md", "guides/migrations.md", "guides/mnesia.md"],
         Upgrading: ["guides/migrate_to_03.md"]
       ]
     ]

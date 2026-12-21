@@ -160,7 +160,7 @@ what the column holds. `options:` takes the options of a Mnesia table:
 here, a `:set` instead of an `:ordered_set`. A reference is a foreign key,
 checked when a record is written. `mix ecto.rollback` undoes a migration.
 What a migration can do on Mnesia is described in
-[Migrations](../README.md#migrations).
+[Migrations](migrations.md).
 
 ## Schemas
 

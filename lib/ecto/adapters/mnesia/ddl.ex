@@ -22,7 +22,7 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
     # What a SQL database makes of a table, a column or an index, and Mnesia
     # has no use for (docs/migrations.md §5.3): passed over under
     # :unsupported_ddl. The type of a column is never warned about: Mnesia
-    # keeps none, and the README says so.
+    # keeps none, and guides/migrations.md says so.
     @table_options [:prefix, :comment, :engine, :modifiers]
     @column_options [
       :default,

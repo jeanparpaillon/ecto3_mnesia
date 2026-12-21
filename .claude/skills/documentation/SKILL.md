@@ -73,8 +73,9 @@ the plan** once a task is merged.
   build**: ExDoc links it to a task that `filter_modules` leaves out
   (`test/benchmark`), and `skip_code_autolink_to` does not cover Mix tasks.
   Name them in a block of code.
-- **Workstream 4 changes what the guides describe.** 5.3 waits for 4.6. A
-  guide written before then describes code that is still moving.
+- **Workstream 4 changes what the guides describe.** `guides/migrations.md`
+  was written before 4.3 to 4.6, which update it with what each adds. Read
+  the code of `DDL` before trusting a line of it.
 
 ## Order and checks
 

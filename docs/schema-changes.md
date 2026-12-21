@@ -100,7 +100,7 @@ on both.
   records with the same values. `index_read` takes a read lock on the whole
   table (`mnesia_locker:ixrlock/5`), so of two transactions inserting the
   same value, one restarts and then sees the other's record. Unique writes to
-  a table are therefore serialised, and the README says so.
+  a table are therefore serialised, and guides/migrations.md says so.
 - **`nil` is distinct from `nil`**, as in SQL: a record with `nil` in any
   column of a unique index is not checked against it. `nulls_distinct:
   false` makes `nil` a value like any other.
@@ -128,7 +128,7 @@ on both.
 - **`alter` rewrites the records with `:mnesia.transform_table/3,4`.** It
   is one schema transaction, which also drops and rebuilds the Mnesia
   indexes of the table (`mnesia_schema:make_transform/4`). It is O(n) in the
-  records, and the README says so. A rename passes `:ignore` as the function,
+  records, and guides/migrations.md says so. A rename passes `:ignore` as the function,
   so that no record is rewritten.
 - **The primary key never changes.** `add … primary_key: true`, `remove`
   of a key column, and `modify` that adds or removes `primary_key` raise. A
@@ -287,7 +287,7 @@ refused action undoes the whole statement. A cycle of `:delete_all` ends,
 since a record already deleted in the transaction is not read again.
 
 Without an index on the referencing column, each action reads the whole
-referencing table. As on SQL, the README says to index a foreign key, which
+referencing table. As on SQL, guides/migrations.md says to index a foreign key, which
 the example does.
 
 `drop table` with the default mode, `:restrict`, raises when another table
@@ -302,7 +302,7 @@ says why, instead of "not supported yet".
 `not_yet!/1` and the `{:not_yet, …}` warnings of `on_delete`/`on_update`
 are gone once this task is done: nothing of #12 is left to do.
 
-### 4.6 The example and the README
+### 4.6 The example and the guide
 
 `examples/blog` gains a migration that runs on records:
 
@@ -322,13 +322,15 @@ changeset}` with the error on `:title`. Then `mix ecto.rollback --all`, and
 `scripts/rolled_back.exs` as now. The comments' `references(:posts)` takes
 `on_delete: :delete_all`, and a test deletes a post with comments.
 
-The README's "Migrations" section lists what is supported. Its "not
-supported yet" list is gone, and what always raises is listed, with the
+[guides/migrations.md](../guides/migrations.md), where the README's
+"Migrations" section went (#13), lists what is supported. Its "Not
+supported yet" section is gone, and what always raises is listed, with the
 reason: check and exclusion constraints, partial unique indexes, SQL
 defaults, renaming a table. It says what costs: `alter` rewrites every
 record, writes to a table with a unique index are serialised, and an
-action on an unindexed foreign key reads the whole table. The guide of #13
-takes this over later.
+action on an unindexed foreign key reads the whole table. The guides quote
+`examples/blog` (`test/docs_test.exs`): a line of the example that changes
+changes the guide that quotes it, and the new migration is quoted there.
 
 ## 5. Tests
 

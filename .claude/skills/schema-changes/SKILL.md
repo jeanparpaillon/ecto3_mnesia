@@ -23,7 +23,8 @@ milestone `v1 2: Complete and fast`.
 
 Tasks: 4.1 (#28, old API), 4.2 (#29, unique indexes), 4.3 (#30, upserts),
 4.4 (#31, `alter`), 4.5 (#32, referential actions), 4.6 (#33, example and
-README). Whether one is open or done, ask `gh`; this file never says. **The
+guide). What a task adds or changes for users goes in
+`guides/migrations.md`, not in the README. Whether one is open or done, ask `gh`; this file never says. **The
 code wins over the plan** once a task is merged.
 
 ## Decided, not to reopen
@@ -35,7 +36,7 @@ code wins over the plan** once a task is merged.
   nulls_distinct:}`, plus `defaults:`. Version 1 is still read; any other
   raises.
 - A unique index is checked by the adapter in the write's transaction;
-  writes to its table are serialised, and the README says so. `nil` is
+  writes to its table are serialised, and guides/migrations.md says so. `nil` is
   distinct unless `nulls_distinct: false`. A violation is
   `{:invalid, [unique: name]}`, named as ecto_sql names the index.
 - `on_conflict: :nothing` covers every unique index; a `conflict_target`

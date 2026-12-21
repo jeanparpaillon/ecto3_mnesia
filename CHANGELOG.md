@@ -158,6 +158,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checks both
 * Fix: the debug log of a read names its tables, `sources=posts,comments`,
   where it printed the whole internal struct of each source
+* Two guides: "Migrations", what each command of ecto_sql does on Mnesia,
+  passes over and refuses; and "What Mnesia changes", records, values,
+  nodes, transactions, how a query reads and what it costs, and what is not
+  supported. The README is an introduction that points to them
 
 ### 0.3.0
 

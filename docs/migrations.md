@@ -4,11 +4,9 @@ How `mix ecto.migrate` and `mix ecto.rollback` of ecto_sql create and drop
 the tables of an application on Mnesia, and why the code does it the way it
 does. It was the design of feature
 [#11](https://github.com/jeanparpaillon/ecto3_mnesia/issues/11), part of the
-story [#9](https://github.com/jeanparpaillon/ecto3_mnesia/issues/9), and stays
-until the guide on migrations
-([#13](https://github.com/jeanparpaillon/ecto3_mnesia/issues/13)) holds what
-users need; the rationale stays here. The README's section on migrations is
-what users read today.
+story [#9](https://github.com/jeanparpaillon/ecto3_mnesia/issues/9). What a
+user does is in the guide, [guides/migrations.md](../guides/migrations.md);
+the rationale stays here.
 
 ecto_sql is read at 3.11.3 and 3.15.0, which agree on everything cited here,
 `%Table{modifiers: …}` excepted: 3.11 has no such field.
@@ -131,7 +129,7 @@ the repository, as follows:
   `disc_copies: <nodes of the repository>, type: :ordered_set`, as the old
   API's. A string in `options` is SQL and is passed over. ecto_sql types
   `options` as a string: dialyzer may warn in the application, which the
-  guide (#13) is to say.
+  guide says.
 - **`references` registers a foreign key**, `Constraint.Reference`, checked
   on insert and update as those of the old API. It names tables and columns,
   not `%Source{}`: the sources are built when the constraint is checked, so a
@@ -223,7 +221,7 @@ column or index, and the option:
 - **reference:** `on_delete` and `on_update` other than `:nothing` (always
   warned, §4), `validate`, `match`, `with`, `prefix`.
 
-`unsupported_ddl_test.exs` walks the list; the guide (#13) is to give it as a
+`unsupported_ddl_test.exs` walks the list, which the guide gives as a
 table.
 
 ### 5.4 Lock, transactions, start
@@ -250,8 +248,8 @@ the migrations, insert, read with a preload, and check the foreign key. CI
 runs, in it: `mix ecto.create`, `mix ecto.migrate`, `mix test`,
 `mix ecto.rollback --all`, then checks that only `schema_migrations` and the
 adapter's own tables are left, empty (`scripts/rolled_back.exs`). The
-example is what the README quotes, what the guide (#13) is to quote, and what
-the release (#14) is to install from Hex.
+example is what the guides quote (`test/docs_test.exs`), and what the
+release (#14) is to install from Hex.
 
 ## 6. Tests
 

@@ -1,0 +1,155 @@
+# Migrations
+
+The migrations of ecto_sql run on Mnesia: `mix ecto.create`,
+`mix ecto.migrate`, `mix ecto.rollback` and `mix ecto.gen.migration` work as
+on any ecto_sql adapter. An application that migrates depends on ecto_sql
+itself, as [Getting started](getting-started.md) shows. This guide says what
+each command does on Mnesia, what it passes over, and what it refuses.
+
+Mnesia is not SQL. A table is a set of records, keyed by their first
+attribute. It keeps no column type, no default, and no `NULL` constraint,
+and its indexes are one per attribute, with no name. The adapter keeps what
+Mnesia does not, such as the primary key, the indexes by name and the
+foreign keys, in a property of each table and in its own table
+`mnesia_constraints`.
+
+## Running migrations
+
+- **No transaction.** Mnesia cannot create a table inside a transaction, so
+  each command of a migration runs on its own. A migration that fails part
+  way leaves the commands before it done.
+- **One migrator at a time.** A migration takes a lock over the `:nodes` of
+  the repository, which share the schema of Mnesia.
+- **`execute/1`** takes a function, which runs as any other code. SQL given
+  as a string always raises: it can neither run nor be skipped, since the
+  rest of the migration may depend on it.
+
+## Tables
+
+`create table` creates a Mnesia table whose attributes are the columns, in
+the order of the migration, its primary key first:
+
+```elixir
+    # Mnesia options: comments are read by post, never in the order of
+    # their id, so a :set rather than the default :ordered_set.
+    create table(:comments, options: [type: :set]) do
+      add :body, :text
+      add :post_id, references(:posts)
+    end
+```
+
+- **A primary key, and a column beside it.** Mnesia keys a record by its
+  first attribute: a table without a primary key raises, and so does a table
+  of its key alone. With several `primary_key: true` columns, the first
+  attribute is `__key__`, the tuple of their values.
+- **Table options** are the options of Mnesia, as a keyword list:
+  `:disc_copies`, `:ram_copies`, `:disc_only_copies`, `:type` (`:set` or
+  `:ordered_set`), `:load_order`, `:majority`, `:storage_properties`,
+  `:local_content` and `:access_mode`. A table is in `disc_copies` on the
+  `:nodes` of the repository, as an `:ordered_set`, unless they say
+  otherwise. `Ecto.Adapters.Mnesia` describes each one under "Table
+  options".
+- **`create_if_not_exists`** leaves a table that exists as it is, whatever
+  its columns.
+- **`drop`** and **`drop_if_exists`** delete the table, its records, the
+  counter of its ids and its foreign keys. A foreign key of another table
+  that points to it is left.
+
+ecto_sql types `options:` as a string, the SQL of a table. Dialyzer may
+warn about a keyword list in a migration of your application. The warning
+is about the type only: the adapter reads the list.
+
+## Indexes
+
+`create index` adds a Mnesia index on each of its columns, but the primary
+key, which Mnesia reads by key already:
+
+```elixir
+    create index(:posts, [:title])
+```
+
+The adapter keeps the index by its name, so that `drop index` and
+`rename index … to: …` find it. Two indexes that share a column share its
+Mnesia index, which stays until the last of them is dropped. A query uses
+an index when its `where` holds `==` or `in` on an indexed column, as
+[What Mnesia changes](mnesia.md) says.
+
+### Unique indexes
+
+`create unique_index(:users, [:email])` is checked by the adapter, on
+insert, update and `update_all`. A changeset that declares
+`unique_constraint(:email)` gets the error; without it,
+`Ecto.ConstraintError` is raised. The error is named as ecto_sql names the
+index, `users_email_index` here, which is also the default of
+`unique_constraint/3`.
+
+- **`nil` is distinct from `nil`**, as in SQL: a record with `nil` in a
+  column of the index is not checked against it. `nulls_distinct: false`
+  makes `nil` a value like any other.
+- **Creating one checks the records already in the table.** On a
+  duplicate, it raises with the values, and leaves no index.
+- **`where:` raises.** A partial index is an SQL expression, and leaving it
+  out would refuse the records it does not cover.
+- **Writes to a table with a unique index are serialised.** The check reads
+  the table through an index with a lock on the whole table: of two
+  transactions that write the same value, the second waits, then sees the
+  first's record and is refused.
+- **`on_conflict` acts on a unique index** as on the primary key.
+  `on_conflict: :nothing` skips a record that conflicts on either; a
+  `conflict_target` names the primary key or one unique index by its
+  columns, in any order, and only that one is then a conflict.
+
+## Foreign keys
+
+`references/2` registers a foreign key. It is checked on insert and update:
+a record whose column names no record of the referenced table is refused,
+and one whose column is `nil` references nothing, and passes. A changeset
+that declares `foreign_key_constraint/3` gets the error, named as ecto_sql
+names it, `comments_post_id_fkey` for `post_id` of `comments`. `:name` and
+`:column` are honoured.
+
+The check reads the referenced table by key when the reference is to its
+primary key, as it is by default; a reference to another column reads the
+whole table. Index a foreign key that you filter on, as the example indexes
+`post_id`: a query on it without an index reads its whole table.
+
+## Not supported yet
+
+These raise an `ArgumentError` until feature
+[#12](https://github.com/jeanparpaillon/ecto3_mnesia/issues/12) is done:
+
+- `alter table`, with any of its subcommands;
+- `create constraint` and `drop constraint`;
+- `drop … mode: :cascade`, of a table or of an index.
+
+`on_delete` and `on_update` other than `:nothing` are passed over with a
+warning, whatever `:unsupported_ddl` says: the referenced record can be
+deleted or updated, and leaves the reference behind.
+
+## What Mnesia has no use for
+
+Mnesia keeps no column type, so `:string`, `:text` or `:integer` only tell
+the reader what a column holds; a record stores any value. The other options
+of SQL are passed over as the repository's `:unsupported_ddl` says:
+
+```elixir
+config :blog, Blog.Repo,
+  # What Mnesia has no use for, such as the `null: false` of `timestamps()`:
+  # :warn (the default) logs it, :ignore does not, :raise refuses the
+  # migration.
+  unsupported_ddl: :warn
+```
+
+`:raise` refuses the migration before anything is done. What is passed
+over:
+
+| Of | Options |
+|---|---|
+| a table | `:prefix`, `:comment`, `:engine`, `:modifiers`, and `:options` given as a string |
+| a column | `:default`, `:null`, `:size`, `:precision`, `:scale`, `:comment`, `:after`, `:collation`, `:generated`, `:start_value`, `:increment`, `:fields` |
+| an index | `:concurrently`, `:using`, `:include`, `:only`, `:comment`, `:options`, `:prefix`, `:where` of an index that is not unique (the column is indexed whole), and the direction of a column, `{:desc, :title}` |
+| a reference | `:validate`, `:match`, `:with`, `:prefix` |
+
+`timestamps()` gives its columns `null: false`, so `:warn` logs it once for
+each of them. A column of an index given as an SQL expression, a string,
+raises.

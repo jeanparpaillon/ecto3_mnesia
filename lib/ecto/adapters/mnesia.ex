@@ -14,7 +14,7 @@ defmodule Ecto.Adapters.Mnesia do
 
   `mix ecto.create` creates the schema of Mnesia, and the repository does
   not start before. Tables are created by migrations, with ecto_sql: see
-  [Migrations](README.md#migrations). [Getting started](getting-started.md)
+  [Migrations](migrations.md). [Getting started](getting-started.md)
   goes from a new project to a repository that migrates, writes, reads and
   is tested.
 
@@ -57,7 +57,8 @@ defmodule Ecto.Adapters.Mnesia do
 
   ## Limitations
 
-  What an SQL adapter does, and this one does not:
+  What an SQL adapter does, and this one does not, in short;
+  [What Mnesia changes](mnesia.md) says more:
 
     * No SQL. `fragment/1` is not supported in a query, and a string given to
       `execute/1` in a migration raises.

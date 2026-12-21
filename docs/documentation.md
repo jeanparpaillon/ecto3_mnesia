@@ -245,9 +245,15 @@ the README sections that are left, and the moduledoc of the adapter links
 to them. The README's "Query speed" table moves into `guides/mnesia.md`,
 with its date and its commit. `mix benchmark`, which needs a clone of the
 repository, is named with a GitHub URL to
-[performance.md](performance.md). This task needs workstream 4 to be done:
-the guide describes `alter`, unique indexes and `on_delete`, and its blocks
-are quoted from the migration that 4.6 adds to the example.
+[performance.md](performance.md).
+
+The plan made this task wait for workstream 4, so that the guide would
+describe `alter`, unique indexes and `on_delete` once. It was written
+before 4.3 to 4.6, at the user's choice: `guides/migrations.md` describes
+the code of its day, with unique indexes and with `alter`, constraints and
+`:cascade` under "Not supported yet". Each task of workstream 4 updates the
+guide with what it adds ([schema-changes.md](schema-changes.md) §4.6), and
+4.6 quotes its new migration there.
 
 The migrations guide says that dialyzer may warn in the application about
 `options:` given as a keyword list, because ecto_sql types it as a string.
