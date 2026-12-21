@@ -112,13 +112,8 @@ defmodule Ecto.Adapters.Mnesia.UnsupportedDDLTest do
      [:concurrently, :using, :include, :only, :where, :comment, :options, :prefix]}
   ]
 
-  # What 1.0 will act on (#12): warned about whatever :unsupported_ddl says.
-  @not_yet [
-    "column unsupported_ddl_options.c, references unsupported_ddl_options: " <>
-      "on_delete: :delete_all passed over, not supported yet",
-    "column unsupported_ddl_options.c, references unsupported_ddl_options: " <>
-      "on_update: :update_all passed over, not supported yet"
-  ]
+  # Kept on the foreign key, and never in the log.
+  @kept [:on_delete, :on_update]
 
   setup_all do
     capture_log(fn ->
@@ -148,20 +143,20 @@ defmodule Ecto.Adapters.Mnesia.UnsupportedDDLTest do
 
     expected = @passed_over |> Enum.map(fn {_, options} -> length(options) end) |> Enum.sum()
     assert count(log, "Mnesia has no use for it") == expected
-    for message <- @not_yet, do: assert(count(log, message) == 1, "#{message} in #{log}")
+    assert_kept(log)
     assert @table in :mnesia.system_info(:tables)
 
     assert {:ecto3_mnesia, %{defaults: %{a: "x"}}} =
              List.keyfind(:mnesia.table_info(@table, :user_properties), :ecto3_mnesia, 0)
   end
 
-  test ":ignore logs none, but what 1.0 will do" do
+  test ":ignore logs none" do
     start_supervised!({Repo, unsupported_ddl: :ignore})
 
     log = capture_log(fn -> assert migrate(EveryOption, :info) == [1] end)
 
     assert count(log, "Mnesia has no use for it") == 0
-    for message <- @not_yet, do: assert(count(log, message) == 1, "#{message} in #{log}")
+    assert_kept(log)
     assert @table in :mnesia.system_info(:tables)
   end
 
@@ -211,4 +206,11 @@ defmodule Ecto.Adapters.Mnesia.UnsupportedDDLTest do
     do: Ecto.Migrator.run(Repo, [{1, migration}], :up, all: true, log: log)
 
   defp count(log, text), do: log |> String.split(text) |> length() |> Kernel.-(1)
+
+  defp assert_kept(log) do
+    for option <- @kept, do: assert(count(log, inspect(option)) == 0, "#{option} in #{log}")
+
+    assert [{:mnesia_constraints, @table, %{on_delete: :delete_all, on_update: :update_all}}] =
+             :mnesia.dirty_read(:mnesia_constraints, @table)
+  end
 end

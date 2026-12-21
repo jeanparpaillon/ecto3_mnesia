@@ -53,7 +53,9 @@ the order of the migration, its primary key first:
   its columns.
 - **`drop`** and **`drop_if_exists`** delete the table, its records, the
   counter of its ids and its foreign keys. A foreign key of another table
-  that points to it is left.
+  to it makes them raise, unless `mode: :cascade`, which drops those
+  foreign keys and keeps their records. `drop index … mode: :cascade` is a
+  plain drop: nothing in Mnesia depends on an index.
 
 ecto_sql types `options:` as a string, the SQL of a table. Dialyzer may
 warn about a keyword list in a migration of your application. The warning
@@ -113,6 +115,36 @@ primary key, as it is by default; a reference to another column reads the
 whole table. Index a foreign key that you filter on, as the example indexes
 `post_id`: a query on it without an index reads its whole table.
 
+A record that a foreign key references cannot be deleted, nor its
+referenced column changed, while a record holds its value: the delete or
+the update gets the error of the foreign key, which `no_assoc_constraint/3`
+or `foreign_key_constraint/3` declares, as on SQL. `on_delete` and
+`on_update` say otherwise:
+
+| Option | On delete of the referenced record | On change of the referenced column |
+|---|---|---|
+| `:nothing` (the default), `:restrict` | refused | refused |
+| `:delete_all` | the records that reference it are deleted, and what references them acts in turn | — |
+| `:update_all` | — | the new value is written into them |
+| `:nilify_all`, `{:nilify, columns}` | `nil` is written into the column, or into `columns` | `nil` is written into the column |
+| `:default_all`, `{:default, columns}` | the `:default` of the column is written, or `nil` (ecto_sql 3.15) | — |
+
+All of it runs in the transaction of the delete or the update: an action
+refused anywhere, or a record it rewrites that breaks a constraint of its
+own table, undoes the whole statement, `delete_all` and `update_all`
+included. A cycle of `:delete_all` ends. Each action reads the records that
+reference the value through an index of the column; **without one, it reads
+the whole referencing table**, at each delete or update of a referenced
+record. Index the column of a foreign key with an action, as the example
+indexes `post_id`.
+
+`drop constraint` drops a foreign key by its name,
+`comments_post_id_fkey`, and `drop_if_exists constraint` does nothing for
+one that does not exist. To change the action of a foreign key, drop it,
+then `modify` the column with a new `references`. `create constraint`, a
+check or an exclusion, is an SQL expression that Mnesia cannot run, and
+raises: check the value in a changeset.
+
 ## Altering a table
 
 `alter table` changes the columns of a table that holds records, with
@@ -145,18 +177,6 @@ whole table. Index a foreign key that you filter on, as the example indexes
   atomic nor cheap. `rename table(…), to: table(…)` raises.
 - **`:default`** is a value, kept for the column: `fragment/1` is SQL, and
   raises.
-
-## Not supported yet
-
-These raise an `ArgumentError` until feature
-[#12](https://github.com/jeanparpaillon/ecto3_mnesia/issues/12) is done:
-
-- `create constraint` and `drop constraint`;
-- `drop … mode: :cascade`, of a table or of an index.
-
-`on_delete` and `on_update` other than `:nothing` are passed over with a
-warning, whatever `:unsupported_ddl` says: the referenced record can be
-deleted or updated, and leaves the reference behind.
 
 ## What Mnesia has no use for
 

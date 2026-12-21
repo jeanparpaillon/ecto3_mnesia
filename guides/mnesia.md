@@ -17,8 +17,9 @@ an application.
   with `:raise`, `:nothing`, `:replace_all`, `{:replace, fields}` or
   `{:replace_all_except, fields}`, on the primary key or on a unique index,
   which `conflict_target` names by its columns.
-- **Constraints:** the primary key, unique indexes and foreign keys, each
-  reported to a changeset that declares it ([Migrations](migrations.md)).
+- **Constraints:** the primary key, unique indexes and foreign keys, with
+  their `on_delete` and `on_update`, each reported to a changeset that
+  declares it ([Migrations](migrations.md)).
 - **Associations:** `belongs_to`, `has_one` and `has_many`, with their
   preloads.
 - **Transactions:** `Repo.transaction/2` and `Repo.rollback/1`.
@@ -89,8 +90,9 @@ each write outside one.
   `Ecto.Adapters.Mnesia.Error` is raised, with Mnesia's reason.
 - **A write that breaks a constraint** writes nothing. The changeset gets
   the error when it declares the constraint, and `Ecto.ConstraintError` is
-  raised otherwise. `Repo.insert_all/3` writes none of its records when one
-  of them breaks a constraint, and raises `Ecto.Adapters.Mnesia.Error` with
+  raised otherwise. `Repo.insert_all/3`, `Repo.update_all/3` and
+  `Repo.delete_all/2` write none of their records when one of them breaks
+  a constraint, and raise `Ecto.Adapters.Mnesia.Error` with
   `{:invalid, constraints}`.
 
 ## How a query reads

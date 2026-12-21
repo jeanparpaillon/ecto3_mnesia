@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [tbd]
 
+* A record that a foreign key references can no longer be deleted, nor its
+  referenced column changed: `on_delete` and `on_update` are honoured
+  (`:nothing`, `:restrict`, `:delete_all`, `:nilify_all`, `{:nilify, cols}`,
+  `:default_all`, `{:default, cols}`, `:update_all`), in the transaction of
+  the delete or the update, where they were passed over with a warning.
+  `Repo.delete/2` returns `{:error, changeset}` for a changeset that
+  declares `no_assoc_constraint/3`; `delete_all` and `update_all` raise
+  `Ecto.Adapters.Mnesia.Error`
+* `drop table` raises when another table references it, and drops their
+  foreign keys with `mode: :cascade`; `drop index … mode: :cascade` drops
+  the index
+* `drop constraint` and `drop_if_exists constraint` drop a foreign key;
+  `create constraint`, a check or an exclusion, raises for good
+
 * Add compatibility with Ecto 3.10.x
 * Requires Ecto 3.11 to 3.15 and Elixir 1.15 or later
 * `Repo.delete/2` honours `:returning`, answered from the record deleted

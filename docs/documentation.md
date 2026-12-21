@@ -207,8 +207,8 @@ leaves that to the guide.
 
 The migrations guide was written before workstream 4 was done, by the
 maintainer's choice, and not once at its end. It describes the code of its
-day, with what is missing under "Not supported yet". Each task of
-workstream 4 updates it with what it adds
+day: each task of workstream 4 updated it with what it added, and 4.5
+removed its "Not supported yet", once nothing was left in it
 ([schema-changes.md](schema-changes.md) §4.6).
 
 ### `usage-rules.md`

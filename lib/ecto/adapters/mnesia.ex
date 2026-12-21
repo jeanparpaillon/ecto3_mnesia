@@ -79,6 +79,9 @@ defmodule Ecto.Adapters.Mnesia do
       the primary key never changes, and a table cannot be renamed.
     * Writes to a table with a unique index are serialised: the adapter checks
       the index, and its check locks the whole table.
+    * The `on_delete` or `on_update` of a foreign key whose column has no
+      index reads the whole referencing table, at each delete or update of a
+      record it references.
     * There is no sandbox for tests: `Ecto.Adapters.SQL.Sandbox` is SQL's.
     * Mnesia runs a transaction again when it meets a lock conflict: a side
       effect inside `Repo.transaction/2` may happen more than once.
@@ -370,6 +373,15 @@ defmodule Ecto.Adapters.Mnesia do
 
         {:ok, Record.select(record, returning, source)}
 
+      # A foreign key to the record refuses its delete: no_assoc_constraint/3
+      # makes it a changeset error.
+      {time, {:aborted, {:invalid, constraints}}} ->
+        Logger.debug(
+          "QUERY ERROR source=#{inspect(source.table)} type=delete db=#{time}µs #{inspect(constraints)}"
+        )
+
+        {:invalid, constraints}
+
       {_time, {:aborted, reason}} ->
         abort!(reason)
     end
@@ -513,10 +525,23 @@ defmodule Ecto.Adapters.Mnesia do
     case tc_tx(fn ->
            query.(params)
            |> answers.(params)
-           |> Enum.map(&new_record.(&1, params))
-           |> Enum.map(fn record ->
-             :ok = write!(source, record)
-             Record.to_schema(record, source)
+           |> then(fn answers ->
+             references = Constraint.references_to(source.table)
+
+             Enum.map(answers, fn tuple ->
+               record = new_record.(tuple, params)
+               :ok = write!(source, record)
+
+               :ok =
+                 Constraint.referenced(
+                   references,
+                   source.table,
+                   Record.new(tuple, source),
+                   record
+                 )
+
+               Record.to_schema(record, source)
+             end)
            end)
          end) do
       {time, {:atomic, result}} ->
@@ -541,12 +566,25 @@ defmodule Ecto.Adapters.Mnesia do
          params
        ) do
     case tc_tx(fn ->
+           # The foreign keys to the table act on the record deleted, which is
+           # read for them: the answer holds what the query selects.
+           references = Constraint.references_to(source.table)
+
            query.(params)
            |> answers.(params)
            |> Enum.map(fn tuple ->
              # Works only if query selects id at first, see: https://gitlab.com/patatoid/ecto3_mnesia/-/issues/15
              id = elem(tuple, 0)
-             :mnesia.delete(source.table, id, :write)
+
+             # One that an action of an earlier delete deleted is gone.
+             with [_ | _] <- references,
+                  [record] <- :mnesia.read(source.table, id, :write) do
+               :ok = :mnesia.delete(source.table, id, :write)
+               Constraint.referenced(references, source.table, record, :deleted)
+             else
+               _ -> :mnesia.delete(source.table, id, :write)
+             end
+
              Tuple.to_list(tuple)
            end)
          end) do
@@ -669,7 +707,7 @@ defmodule Ecto.Adapters.Mnesia do
       # The record found is updated, by its own key.
       {[], [{_on, existing} | _], {:replace, columns}} ->
         updated = Record.update(existing, params, source, columns -- key_columns(source))
-        :ok = write!(source, updated)
+        :ok = write!(source, updated, existing)
         [updated]
     end
   end
@@ -697,6 +735,7 @@ defmodule Ecto.Adapters.Mnesia do
 
       [record] ->
         :ok = :mnesia.delete(source.table, elem(record, 1), :write)
+        :ok = Constraint.referenced(source.table, record, :deleted)
         record
     end
   end
@@ -710,19 +749,24 @@ defmodule Ecto.Adapters.Mnesia do
 
   defp do_update(record, updates, source) do
     updated = Record.update(record, updates, source)
-    :ok = write!(source, updated)
+    :ok = write!(source, updated, record)
     updated
   end
 
   # Every write of a record goes through here, in its transaction: the
   # foreign keys of its table and its unique indexes are checked, and a
   # violation aborts with all of them, which Ecto reads as constraint errors.
-  defp write!(source, record) do
+  # Written over `old`, the foreign keys to the table act on what changed.
+  defp write!(source, record, old \\ nil) do
     params = Record.select_all(record, source)
 
     case Constraint.check(source, params) ++ Unique.check(source, record) do
-      [] -> :mnesia.write(source.table, record, :write)
-      violated -> :mnesia.abort({:invalid, violated})
+      [] ->
+        :ok = :mnesia.write(source.table, record, :write)
+        if old, do: Constraint.referenced(source.table, old, record), else: :ok
+
+      violated ->
+        :mnesia.abort({:invalid, violated})
     end
   end
 

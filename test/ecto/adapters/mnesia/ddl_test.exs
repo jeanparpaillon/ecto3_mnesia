@@ -475,12 +475,13 @@ defmodule Ecto.Adapters.Mnesia.DDLTest do
     end
   end
 
-  describe "what 1.0 will do, and SQL, raise" do
+  describe "a check, an exclusion and SQL raise" do
     test "naming the command" do
       for {body, message} <- [
             {quote(do: create(constraint(:ddl_posts, :positive, check: "id > 0"))),
-             ~r/Constraint.*issues\/12/},
-            {quote(do: drop(table(:ddl_posts), mode: :cascade)), ~r/:cascade.*issues\/12/},
+             ~r/positive.*Mnesia cannot run it/},
+            {quote(do: create(constraint(:ddl_posts, :no_overlap, exclude: "gist (id WITH =)"))),
+             ~r/no_overlap.*Mnesia cannot run it/},
             {quote(do: execute("CREATE TABLE x (id int)")), ~r/SQL cannot run on Mnesia/}
           ] do
         assert_raise ArgumentError, message, fn -> up([{1, up_migration(body)}]) end

@@ -48,10 +48,9 @@ config :blog, Blog.Repo,
   before it done. `execute/1` takes a function; SQL as a string raises.
 - `alter table` works on a table that holds records: `add` and `remove`
   rewrite every record, `modify` and `rename` none. Changing the primary
-  key, renaming a table, a `fragment` default, `create constraint`,
-  `drop constraint` and `mode: :cascade` raise an `ArgumentError`.
-- `on_delete` and `on_update` other than `:nothing` are passed over with a
-  warning: nothing is deleted or nilified.
+  key, renaming a table, a `fragment` default and `create constraint` raise.
+- `:nothing` refuses to delete a referenced record, as on SQL; `on_delete`
+  and `on_update` act. Index a foreign key: an action reads its table.
 - `create unique_index` is checked by the adapter, and serialises the
   writes to its table; `where:` raises.
 
