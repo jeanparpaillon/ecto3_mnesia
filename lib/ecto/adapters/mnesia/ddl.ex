@@ -8,6 +8,7 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
     # nested_transaction, which is why the adapter's
     # supports_ddl_transaction?/0 is false.
 
+    alias Ecto.Adapters.Mnesia.Constraint, as: Constraints
     alias Ecto.Adapters.Mnesia.Error
     alias Ecto.Migration.Constraint
     alias Ecto.Migration.Index
@@ -66,6 +67,10 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
     ]
     @copies [:disc_copies, :ram_copies, :disc_only_copies]
 
+    # With their defaults in %Reference{}. ecto_sql 3.11 has no :options,
+    # which only carries the prefix.
+    @reference_options [validate: true, match: nil, with: [], prefix: nil]
+
     @not_yet "https://github.com/jeanparpaillon/ecto3_mnesia/issues/12"
 
     @spec execute_ddl(Ecto.Adapter.adapter_meta(), Ecto.Adapter.Migration.command(), Keyword.t()) ::
@@ -73,8 +78,11 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
     def execute_ddl(meta, command, _options) do
       mode = unsupported_ddl!(meta)
       {passed_over, run} = plan(meta, command)
+      {not_yet, passed_over} = Enum.split_with(passed_over, &match?({:not_yet, _, _, _}, &1))
       # Before the command runs: under :raise, nothing is done.
-      logs = pass_over(passed_over, mode)
+      logs =
+        Enum.map(not_yet, &{:warning, not_yet_message(&1), []}) ++ pass_over(passed_over, mode)
+
       run.()
 
       # Ecto's cached queries hold the layout of their tables, and read the
@@ -89,18 +97,25 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
          when kind in [:create, :create_if_not_exists] do
       name = table_name(table)
       columns = Enum.map(subcommands, &column!(&1, name))
-      primary_key = for {column, opts} <- columns, opts[:primary_key], do: column
+      primary_key = for {column, opts, _type} <- columns, opts[:primary_key], do: column
       attributes = attributes!(name, Enum.map(columns, &elem(&1, 0)), primary_key)
       options = mnesia_options!(table, name, meta.nodes)
 
+      references =
+        for {column, _opts, %Reference{} = reference} <- columns,
+            do: foreign_key!(name, attributes, column, reference)
+
       passed_over =
         table_passed_over(table, name) ++
-          for {column, opts} <- columns, {key, _} <- opts, key in @column_options do
-            {"column #{name}.#{column}", key}
-          end
+          for {column, opts, type} <- columns,
+              item <- column_passed_over(name, column, opts, type),
+              do: item
 
       {passed_over,
-       fn -> create_table(name, kind, attributes, primary_key, options, meta.timeout) end}
+       fn ->
+         if create_table(name, kind, attributes, primary_key, options, meta.timeout) == :created,
+           do: Enum.each(references, &register!/1)
+       end}
     end
 
     defp plan(_meta, {_kind, %Table{}, :cascade} = command), do: not_yet!(command)
@@ -156,13 +171,7 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
     defp table_name(%Table{name: name}) when is_atom(name), do: name
     defp table_name(%Table{name: name}) when is_binary(name), do: String.to_atom(name)
 
-    defp column!({:add, column, %Reference{}, _opts}, table) do
-      raise ArgumentError,
-            "references/2 is not supported by Ecto.Adapters.Mnesia yet, " <>
-              "in column #{table}.#{column}"
-    end
-
-    defp column!({:add, column, _type, opts}, _table), do: {column, opts}
+    defp column!({:add, column, type, opts}, _table), do: {column, opts, type}
 
     defp column!(subcommand, table) do
       raise ArgumentError,
@@ -242,14 +251,14 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
       case :mnesia.create_table(name, options) do
         {:atomic, :ok} -> wait_for_table(name, timeout)
         # Whatever its layout, as in SQL.
-        {:aborted, {:already_exists, ^name}} when kind == :create_if_not_exists -> :ok
+        {:aborted, {:already_exists, ^name}} when kind == :create_if_not_exists -> :existed
         {:aborted, reason} -> raise Error, reason: reason
       end
     end
 
     defp wait_for_table(name, timeout) do
       case :mnesia.wait_for_tables([name], timeout) do
-        :ok -> :ok
+        :ok -> :created
         other -> raise "table #{inspect(name)} created, but not loaded: #{inspect(other)}"
       end
     end
@@ -277,6 +286,58 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
 
       :ok
     end
+
+    defp column_passed_over(table, column, opts, type) do
+      subject = "column #{table}.#{column}"
+      met = for {key, _} <- opts, key in @column_options, do: {subject, key}
+      met ++ reference_passed_over(subject, type)
+    end
+
+    defp reference_passed_over(subject, %Reference{} = reference) do
+      subject = "#{subject}, references #{reference.table}"
+
+      # Not that Mnesia has no use for them: 1.0 will act on them (#12).
+      # Warned about whatever :unsupported_ddl says.
+      not_yet =
+        for key <- [:on_delete, :on_update],
+            (value = Map.fetch!(reference, key)) != :nothing,
+            do: {:not_yet, subject, key, value}
+
+      not_yet ++
+        for {key, default} <- @reference_options,
+            Map.get(reference, key, default) != default,
+            do: {subject, key}
+    end
+
+    defp reference_passed_over(_subject, _type), do: []
+
+    ###
+    ### Foreign keys
+    ###
+
+    # The referenced table exists, or is the one created: a reference to
+    # itself is registered once it is. The type of the column is Mnesia's
+    # concern no more than any other column's.
+    defp foreign_key!(table, attributes, column, %Reference{} = reference) do
+      to_table = String.to_atom(reference.table)
+      to_attributes = if to_table == table, do: attributes, else: attributes_of!(to_table)
+
+      unless reference.column in to_attributes do
+        raise ArgumentError,
+              "column #{table}.#{column} references #{to_table}.#{reference.column}, " <>
+                "which is not an attribute of #{to_table}: #{inspect(to_attributes)}"
+      end
+
+      %Constraints.Reference{
+        name: to_string(reference.name || "#{table}_#{column}_fkey"),
+        table: table,
+        column: column,
+        to_table: to_table,
+        to_column: reference.column
+      }
+    end
+
+    defp register!(foreign_key), do: :ok = Constraints.register(foreign_key)
 
     ###
     ### Indexes
@@ -458,6 +519,10 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
 
     defp passed_over_message({subject, option}),
       do: "#{subject}: #{inspect(option)} passed over, Mnesia has no use for it"
+
+    defp not_yet_message({:not_yet, subject, option, value}),
+      do:
+        "#{subject}: #{option}: #{inspect(value)} passed over, not supported yet, see #{@not_yet}"
 
     # What 1.0 will do (#12): it raises until then, rather than being passed
     # over.

@@ -61,6 +61,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * A repository starts once every table of Mnesia is loaded, within its
   `:timeout`, or fails to start: a table on disc was read before it was
   loaded, and the query aborted
+* `references/2` in a migration registers a foreign key, checked on insert
+  and update as those of `Ecto.Adapters.Mnesia.Migration.references/3`: a
+  changeset with `foreign_key_constraint/3` gets its error. It names its
+  tables and columns, and is dropped with its table. `column` and `name` are
+  honoured; `on_delete` and `on_update` other than `:nothing` are not yet, and
+  always log a warning; `validate`, `match`, `with` and `prefix` are passed
+  over as `:unsupported_ddl` says
 * Fix: starting a repository no longer restarts Mnesia when its directory is
   configured as a relative path
 

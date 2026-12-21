@@ -8,7 +8,57 @@ defmodule Ecto.Adapters.Mnesia.DDLTest do
 
   import Ecto.Query, only: [from: 2]
 
-  @tables [:ddl_posts, :ddl_pairs, :ddl_codes, :ddl_ram, :ddl_cache, :ddl_other]
+  @tables [:ddl_posts, :ddl_pairs, :ddl_codes, :ddl_ram, :ddl_cache, :ddl_other, :ddl_comments]
+
+  alias Ecto.Adapters.Mnesia.Constraint.Reference
+
+  defmodule Post do
+    use Ecto.Schema
+
+    schema "ddl_posts" do
+      field(:title, :string)
+      field(:body, :string)
+    end
+  end
+
+  defmodule Comment do
+    use Ecto.Schema
+
+    import Ecto.Changeset
+
+    schema "ddl_comments" do
+      field(:body, :string)
+      field(:post_id, :integer)
+      field(:post_title, :string)
+      field(:parent_id, :integer)
+    end
+
+    def changeset(comment \\ %__MODULE__{}, params) do
+      comment
+      |> cast(params, [:body, :post_id, :post_title, :parent_id])
+      |> foreign_key_constraint(:post_id)
+      |> foreign_key_constraint(:post_title, name: :comments_by_title)
+      |> foreign_key_constraint(:parent_id)
+    end
+  end
+
+  defmodule CreateComments do
+    use Ecto.Migration
+
+    def change do
+      create table(:ddl_comments) do
+        add(:body, :string)
+        add(:post_id, references(:ddl_posts))
+
+        add(
+          :post_title,
+          references(:ddl_posts, column: :title, type: :string, name: :comments_by_title)
+        )
+
+        add(:parent_id, references(:ddl_comments))
+      end
+    end
+  end
 
   defmodule CreatePosts do
     use Ecto.Migration
@@ -142,11 +192,15 @@ defmodule Ecto.Adapters.Mnesia.DDLTest do
   end
 
   setup do
-    for table <- [:schema_migrations | @tables], do: :mnesia.delete_table(table)
+    clean = fn ->
+      for table <- [:schema_migrations | @tables] do
+        :mnesia.delete_table(table)
+        :mnesia.dirty_delete(:mnesia_constraints, table)
+      end
+    end
 
-    on_exit(fn ->
-      for table <- [:schema_migrations | @tables], do: :mnesia.delete_table(table)
-    end)
+    clean.()
+    on_exit(clean)
   end
 
   describe "create table" do
@@ -330,6 +384,92 @@ defmodule Ecto.Adapters.Mnesia.DDLTest do
     assert query.() == ["title"]
   end
 
+  describe "references" do
+    test "registers a foreign key by names, once the table exists" do
+      up([{1, CreatePosts}, {2, CreateComments}])
+
+      assert foreign_keys(:ddl_comments) == [
+               %Reference{
+                 name: "ddl_comments_post_id_fkey",
+                 table: :ddl_comments,
+                 column: :post_id,
+                 to_table: :ddl_posts,
+                 to_column: :id
+               },
+               %Reference{
+                 name: "comments_by_title",
+                 table: :ddl_comments,
+                 column: :post_title,
+                 to_table: :ddl_posts,
+                 to_column: :title
+               },
+               %Reference{
+                 name: "ddl_comments_parent_id_fkey",
+                 table: :ddl_comments,
+                 column: :parent_id,
+                 to_table: :ddl_comments,
+                 to_column: :id
+               }
+             ]
+    end
+
+    test "is checked on insert and on update" do
+      up([{1, CreatePosts}, {2, CreateComments}])
+      post = Repo.insert!(%Post{title: "first"})
+
+      assert {:error, changeset} = Repo.insert(Comment.changeset(%{post_id: post.id + 1}))
+      assert {"does not exist", details} = changeset.errors[:post_id]
+      assert details[:constraint_name] == "ddl_comments_post_id_fkey"
+
+      assert {:ok, comment} = Repo.insert(Comment.changeset(%{post_id: post.id}))
+
+      assert {:error, changeset} =
+               comment |> Comment.changeset(%{post_id: post.id + 1}) |> Repo.update()
+
+      assert {"does not exist", _} = changeset.errors[:post_id]
+      assert {:ok, _} = comment |> Comment.changeset(%{body: "edited"}) |> Repo.update()
+
+      # A column that is not the key, a reference of the table to itself, and
+      # none.
+      assert {:error, changeset} = Repo.insert(Comment.changeset(%{post_title: "second"}))
+      assert {"does not exist", _} = changeset.errors[:post_title]
+      assert {:ok, _} = Repo.insert(Comment.changeset(%{post_title: "first"}))
+      assert {:ok, _} = Repo.insert(Comment.changeset(%{parent_id: comment.id}))
+      assert {:error, _} = Repo.insert(Comment.changeset(%{parent_id: comment.id + 100}))
+      assert {:ok, _} = Repo.insert(Comment.changeset(%{body: "alone"}))
+    end
+
+    test "rolled back, leaves no foreign key" do
+      up([{1, CreatePosts}, {2, CreateComments}])
+      down([{1, CreatePosts}, {2, CreateComments}], 1)
+
+      refute :ddl_comments in :mnesia.system_info(:tables)
+      assert foreign_keys(:ddl_comments) == []
+    end
+
+    test "to a table or a column that does not exist raises, and creates nothing" do
+      assert_raise Ecto.Adapters.Mnesia.Error, ~r/no_exists/, fn ->
+        up([{2, CreateComments}])
+      end
+
+      up([{1, CreatePosts}])
+
+      assert_raise ArgumentError, ~r/references ddl_posts.missing/, fn ->
+        up([
+          {2,
+           table_migration(
+             :ddl_other,
+             [],
+             quote(do: add(:x, references(:ddl_posts, column: :missing)))
+           )}
+        ])
+      end
+
+      refute :ddl_comments in :mnesia.system_info(:tables)
+      refute :ddl_other in :mnesia.system_info(:tables)
+    end
+  end
+
   describe "what 1.0 will do, and SQL, raise" do
     test "naming the command" do
       for {body, message} <- [
@@ -356,6 +496,13 @@ defmodule Ecto.Adapters.Mnesia.DDLTest do
   end
 
   defp versions, do: Repo.all(from(m in "schema_migrations", select: m.version))
+
+  defp foreign_keys(table),
+    do:
+      for(
+        {:mnesia_constraints, _, foreign_key} <- :mnesia.dirty_read(:mnesia_constraints, table),
+        do: foreign_key
+      )
 
   defp metadata(table) do
     {:ecto3_mnesia, metadata} =

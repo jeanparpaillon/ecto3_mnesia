@@ -46,6 +46,18 @@ defmodule Ecto.Adapters.Mnesia.UnsupportedDDLTest do
         )
 
         add(:b, :decimal, precision: 10, scale: 2)
+
+        add(
+          :c,
+          references(:unsupported_ddl_options,
+            on_delete: :delete_all,
+            on_update: :update_all,
+            validate: false,
+            match: :full,
+            with: [b: :b],
+            prefix: "p"
+          )
+        )
       end
 
       create(
@@ -94,8 +106,18 @@ defmodule Ecto.Adapters.Mnesia.UnsupportedDDLTest do
        :fields
      ]},
     {"column unsupported_ddl_options.b", [:precision, :scale]},
+    {"column unsupported_ddl_options.c, references unsupported_ddl_options",
+     [:validate, :match, :with, :prefix]},
     {"index unsupported_ddl_options_a_index",
      [:concurrently, :using, :include, :only, :where, :comment, :options, :prefix]}
+  ]
+
+  # What 1.0 will act on (#12): warned about whatever :unsupported_ddl says.
+  @not_yet [
+    "column unsupported_ddl_options.c, references unsupported_ddl_options: " <>
+      "on_delete: :delete_all passed over, not supported yet",
+    "column unsupported_ddl_options.c, references unsupported_ddl_options: " <>
+      "on_update: :update_all passed over, not supported yet"
   ]
 
   setup_all do
@@ -125,16 +147,18 @@ defmodule Ecto.Adapters.Mnesia.UnsupportedDDLTest do
     end
 
     expected = @passed_over |> Enum.map(fn {_, options} -> length(options) end) |> Enum.sum()
-    assert count(log, "passed over") == expected
+    assert count(log, "Mnesia has no use for it") == expected
+    for message <- @not_yet, do: assert(count(log, message) == 1, "#{message} in #{log}")
     assert @table in :mnesia.system_info(:tables)
   end
 
-  test ":ignore logs none" do
+  test ":ignore logs none, but what 1.0 will do" do
     start_supervised!({Repo, unsupported_ddl: :ignore})
 
     log = capture_log(fn -> assert migrate(EveryOption, :info) == [1] end)
 
-    assert count(log, "passed over") == 0
+    assert count(log, "Mnesia has no use for it") == 0
+    for message <- @not_yet, do: assert(count(log, message) == 1, "#{message} in #{log}")
     assert @table in :mnesia.system_info(:tables)
   end
 
