@@ -38,6 +38,9 @@ defmodule Ecto.Adapters.Mnesia.Connection do
     config = Config.ensure_mnesia_config(config)
     checkout = :ets.new(@checkout_tid, [:bag])
 
+    # So that terminate/2 runs when the repository is stopped.
+    Process.flag(:trap_exit, true)
+
     # Every table, not only the adapter's own: a table on disc is loaded
     # after Mnesia starts, and a query, which checks nothing out, would read
     # it before then and abort with no_exists. The repository starts once
@@ -94,12 +97,16 @@ defmodule Ecto.Adapters.Mnesia.Connection do
     {:noreply, %{s | storage_ref: nil, storage_up: true}}
   end
 
+  # Mnesia writes a transaction to its log, and the log reaches the disc
+  # when Mnesia stops, or later. A VM halted without stopping Mnesia, as Mix
+  # does after `mix ecto.migrate`, which stops the repository first, lost
+  # the versions recorded and the foreign keys registered.
   @impl GenServer
-  def terminate(_reason, state) do
-    :dets.sync(@id_seq_table_name)
-    state
-  rescue
-    e -> e
+  def terminate(_reason, _state) do
+    :mnesia.sync_log()
+  catch
+    # Mnesia stopped before the repository.
+    :exit, _ -> :ok
   end
 
   def id_seq_table_name, do: @id_seq_table_name

@@ -68,6 +68,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   honoured; `on_delete` and `on_update` other than `:nothing` are not yet, and
   always log a warning; `validate`, `match`, `with` and `prefix` are passed
   over as `:unsupported_ddl` says
+* Fix: what `mix ecto.migrate` and `mix ecto.rollback` wrote last, the
+  versions and the foreign keys, reaches the disc: stopping the repository
+  syncs Mnesia's log. Mix halts the VM without stopping Mnesia, and the next
+  run found no version recorded
 * Fix: starting a repository no longer restarts Mnesia when its directory is
   configured as a relative path
 * Fix: `Repo.update_all/3` with a parameter in its `where` updates the rows
