@@ -3,7 +3,7 @@ defmodule EctoMnesia.MixProject do
 
   # The version published, written here rather than taken from git: a
   # package is built without its repository (docs/releasing.md §3.1).
-  @version "0.2.2"
+  @version "1.0.0-rc.1"
   @source_url "https://github.com/jeanparpaillon/ecto3_mnesia"
 
   def project do
