@@ -1,7 +1,7 @@
 defmodule Ecto.Adapters.Mnesia.Query.Qlc do
-  @moduledoc """
-  Builds qlc query out of Ecto.Query
-  """
+  @moduledoc false
+  # Builds a QLC query out of an Ecto query with a join that is neither inner
+  # nor cross, which Query.MatchSpec does not run (Query.select_impl/1).
   alias Ecto.Adapters.Mnesia.Query
   alias Ecto.Adapters.Mnesia.Query.Qlc.Context
   alias Ecto.Adapters.Mnesia.Source

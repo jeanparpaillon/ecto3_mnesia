@@ -62,7 +62,7 @@ defmodule EctoMnesia.MixProject do
       # Migrations: an application that runs them depends on ecto_sql itself.
       {:ecto_sql, ecto_requirement(), optional: true},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
-      {:ex_doc, "~> 0.21", only: [:dev], runtime: false},
+      {:ex_doc, "~> 0.40", only: [:dev], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev], runtime: false},
       # Benchmarks
       {:benchee, "~> 1.0", only: [:dev, :test], runtime: false},
@@ -90,9 +90,20 @@ defmodule EctoMnesia.MixProject do
   defp docs do
     [
       main: "readme",
+      # In :dev, where the docs are built, test/benchmark is compiled for
+      # `mix benchmark` and `mix profile`: its modules never ship, and get no
+      # page.
+      filter_modules: fn _module, metadata ->
+        not String.contains?(to_string(metadata[:source_path]), "/test/benchmark/")
+      end,
       extras: [
         "README.md",
         "guides/migrate_to_03.md"
+      ],
+      # The guides of docs/documentation.md join "Guides" as they are
+      # written.
+      groups_for_extras: [
+        Upgrading: ["guides/migrate_to_03.md"]
       ]
     ]
   end

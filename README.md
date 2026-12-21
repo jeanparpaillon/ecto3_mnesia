@@ -45,8 +45,8 @@ Mnesia is Distributed Database Management System shipped with Erlang runtime. Be
 
 What a query costs through Ecto, as a factor of the same read or write
 written by hand with Mnesia: inside a transaction, the records turned into
-structs; for the join, a QLC query written by hand. Measured with
-`mix benchmark` on 2026-12-21, at commit [`e07ce8d`](https://github.com/jeanparpaillon/ecto3_mnesia/tree/e07ce8dc8b241ec390a242880c5f56fa701bb18d): Ecto 3.15.0, Elixir 1.20.2,
+structs; for the join, a QLC query written by hand. Measured with the
+benchmark of this repository (below) on 2026-12-21, at commit [`e07ce8d`](https://github.com/jeanparpaillon/ecto3_mnesia/tree/e07ce8dc8b241ec390a242880c5f56fa701bb18d): Ecto 3.15.0, Elixir 1.20.2,
 Erlang/OTP 29.0.3, a `disc_copies` `ordered_set` table of 1000 rows with two
 indexed fields, 100 queries a sample.
 
@@ -79,7 +79,7 @@ mix benchmark                 # every kind of query
 mix benchmark get.id join     # some of them
 ```
 
-[`docs/performance.md`](docs/performance.md) says how each query is run,
+[`docs/performance.md`](https://github.com/jeanparpaillon/ecto3_mnesia/blob/master/docs/performance.md) says how each query is run,
 and why.
 
 ## Installation
@@ -115,7 +115,7 @@ on any ecto_sql adapter. The application depends on ecto_sql itself:
 {:ecto_sql, "~> 3.11"}
 ```
 
-[`examples/blog`](examples/blog) is an application that does it, and CI runs
+[`examples/blog`](https://github.com/jeanparpaillon/ecto3_mnesia/tree/master/examples/blog) is an application that does it, and CI runs
 it on every push. Its migrations:
 
 ```elixir

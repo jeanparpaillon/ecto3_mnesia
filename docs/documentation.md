@@ -187,10 +187,18 @@ modules. The moduledoc of `Ecto.Adapters.Mnesia` is written as §4 says:
 options, table options, limitations, compatibility, with links to the
 guides that 5.2 and 5.3 write (left out until they exist, so that the build
 does not warn). In `mix.exs`, `docs/0` gains `groups_for_extras`, and ExDoc
-is required at `~> 0.31` for `--warnings-as-errors`. The lint job of CI runs
-`MIX_ENV=dev mix docs --warnings-as-errors`.
+is required at `~> 0.40`. `--warnings-as-errors` arrived in ExDoc 0.36, and
+0.31 accepted the flag and ignored it, so a build there proved nothing. The
+lint job of CI runs `MIX_ENV=dev mix docs --warnings-as-errors`.
 
-The README's four warnings are fixed here, by GitHub URLs, so that CI is
+The docs are built in `:dev`, where `test/benchmark` is compiled for
+`mix benchmark` and `mix profile`. `filter_modules` leaves out every module
+whose source is there: none of them ships. ExDoc then warns about an inline
+`` `mix benchmark` `` in a page, which it links to the filtered task, and
+`skip_code_autolink_to` does not cover a Mix task. A page names those tasks
+in a block of code, which ExDoc does not link.
+
+The README's broken links are fixed here, by GitHub URLs, so that CI is
 green from this task on.
 
 ### 5.2 Getting started, and the test of the pages

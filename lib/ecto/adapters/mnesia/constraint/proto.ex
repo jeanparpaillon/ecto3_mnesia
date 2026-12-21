@@ -1,7 +1,5 @@
 defprotocol Ecto.Adapters.Mnesia.Constraint.Proto do
-  @moduledoc """
-  Protocol for constraints
-  """
+  @moduledoc false
   alias Ecto.Adapters.Mnesia.Constraint
 
   @doc """

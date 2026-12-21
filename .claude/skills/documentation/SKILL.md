@@ -64,7 +64,12 @@ the plan** once a task is merged.
   locally (`cd examples/blog && mix ecto.create && mix ecto.migrate && mix
   test && mix ecto.rollback --all`) before pushing.
 - **ExDoc is a `:dev` dependency**: `mix docs` runs with `MIX_ENV=dev`, and
-  not in CI's `test` jobs.
+  not in CI's `test` jobs. `--warnings-as-errors` needs ExDoc 0.36 or later:
+  an older one ignores the flag and exits 0.
+- **`` `mix benchmark` `` or `` `mix profile` `` inline in a page fails the
+  build**: ExDoc links it to a task that `filter_modules` leaves out
+  (`test/benchmark`), and `skip_code_autolink_to` does not cover Mix tasks.
+  Name them in a block of code.
 - **Workstream 4 changes what the guides describe.** 5.3 waits for 4.6. A
   guide written before then describes code that is still moving.
 

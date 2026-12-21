@@ -1,12 +1,8 @@
 defmodule Ecto.Adapters.Mnesia.Query do
-  @moduledoc """
-  This module is responsible for building a query out of an Ecto Query.
-
-  Based on the complexity of the query, different translators can be used:
-  * `Ecto.Adapters.Mnesia.Query.MatchSpec` for a query on one table, or with
-    inner joins
-  * `Ecto.Adapters.Mnesia.Query.Qlc` for the others
-  """
+  @moduledoc false
+  # Builds what runs an Ecto query on Mnesia. Query.MatchSpec builds a query
+  # on one table, or whose joins are all inner or cross; Query.Qlc the others
+  # (select_impl/1, docs/performance.md §5).
   alias Ecto.Adapters.Mnesia
   alias Ecto.Adapters.Mnesia.Query
   alias Ecto.Adapters.Mnesia.Record

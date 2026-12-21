@@ -1,7 +1,7 @@
 defmodule Ecto.Adapters.Mnesia.Constraint do
-  @moduledoc """
-  Functions for checking records against constraints
-  """
+  @moduledoc false
+  # The constraints of a table, kept in mnesia_constraints, and the check of
+  # a record against them.
   alias Ecto.Adapters.Mnesia.Constraint.Proto
   alias Ecto.Adapters.Mnesia.Source
 

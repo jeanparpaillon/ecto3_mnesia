@@ -112,6 +112,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * A query that Ecto does not cache, such as `in ^list` and the query of a
   preload, is prepared in about half the time: Ecto prepares it at each
   execution
+* HexDocs documents `Ecto.Adapters.Mnesia` and `Ecto.Adapters.Mnesia.Error`
+  alone: the options of the repository (`:path`, `:nodes`, `:timeout`,
+  `:unsupported_ddl`), the options of a table in a migration, the
+  limitations, and what every 1.x keeps. `Constraint`, `Constraint.Proto`,
+  `Query` and `Query.Qlc` are internal, and no longer documented; so are the
+  callbacks Ecto calls, and `next_id/2`
+* The docs build without a warning, in CI
 
 ### 0.3.0
 

@@ -1,6 +1,94 @@
 defmodule Ecto.Adapters.Mnesia do
   @moduledoc """
-  Please find the adapter documentation in [README](README.md)
+  The Ecto adapter for Mnesia, the database of Erlang/OTP.
+
+  A repository uses it as any adapter:
+
+  ```elixir
+  defmodule Blog.Repo do
+    use Ecto.Repo,
+      otp_app: :blog,
+      adapter: Ecto.Adapters.Mnesia
+  end
+  ```
+
+  `mix ecto.create` creates the schema of Mnesia, and the repository does
+  not start before. Tables are created by migrations, with ecto_sql: see
+  [Migrations](README.md#migrations).
+
+  ## Options
+
+  The options of the repository, in its configuration:
+
+    * `:path` - the directory of Mnesia. Defaults to the application
+      environment `:mnesia, :dir`, and without it to `priv/mnesia` in the
+      directory of the `:otp_app`. If Mnesia runs with another directory, the
+      repository stops it, and starts it again with this one.
+    * `:nodes` - the nodes that hold the schema of Mnesia, which
+      `mix ecto.create` creates, and a copy on disc of each table that a
+      migration creates without saying where. A migration takes its lock over
+      them. Defaults to `[node()]`.
+    * `:timeout` - in milliseconds, how long the repository waits at start
+      for every table of Mnesia to be loaded, and a migration for a table it
+      creates. Defaults to `15_000`. A repository whose tables are not loaded
+      in time does not start.
+    * `:unsupported_ddl` - what a migration does with an option that Mnesia
+      has no use for, such as `null: false`: `:warn` logs it, `:ignore` does
+      not, `:raise` refuses the migration. Defaults to `:warn`.
+
+  ## Table options
+
+  A migration gives Mnesia options to a table as a keyword list,
+  `table(:comments, options: [type: :set])`:
+
+    * `:disc_copies`, `:ram_copies` and `:disc_only_copies` - the nodes that
+      hold a copy of the table, as `:mnesia.create_table/2` takes them. Without
+      any of them, the table is in `:disc_copies` on the `:nodes` of the
+      repository.
+    * `:type` - `:ordered_set`, the default, or `:set`. `:bag` raises: a
+      primary key identifies one record.
+    * `:load_order`, `:majority`, `:storage_properties`, `:local_content` and
+      `:access_mode` - given to Mnesia as they are.
+
+  Any other key raises an `ArgumentError`. Options given as a string are
+  SQL, and are passed over as `:unsupported_ddl` says.
+
+  ## Limitations
+
+  What an SQL adapter does, and this one does not:
+
+    * No SQL. `fragment/1` is not supported in a query, and a string given to
+      `execute/1` in a migration raises.
+    * Aggregates, `Repo.aggregate/3` or `count/1` in a `select`, raise
+      `Ecto.QueryError`.
+    * A `left_join` returns the rows of an inner join. Joins deeper than one
+      level and `many_to_many` associations are not supported.
+    * `Repo.insert_all/3` with `:placeholders` raises an `ArgumentError`.
+    * `Repo.delete_all/2` of a query with a `select` deletes by the first
+      value selected, which must be the primary key.
+    * Migrations do not run in a transaction: each command runs on its own.
+    * There is no sandbox for tests: `Ecto.Adapters.SQL.Sandbox` is SQL's.
+    * Mnesia runs a transaction again when it meets a lock conflict: a side
+      effect inside `Repo.transaction/2` may happen more than once.
+
+  ## Compatibility
+
+  Every 1.x release keeps:
+
+    * the names of `Ecto.Adapters.Mnesia` and `Ecto.Adapters.Mnesia.Error`,
+      and the `:reason` of the error;
+    * the options of the repository and the table options above, and what
+      they mean;
+    * the name under which a constraint reaches a changeset: the name that
+      ecto_sql gives the index or the foreign key, which
+      `Ecto.Changeset.unique_constraint/3` and
+      `Ecto.Changeset.foreign_key_constraint/3` take by default;
+    * the data on disc. The tables, their records, and what the adapter keeps
+      beside them (the table property `:ecto3_mnesia`, and the tables
+      `mnesia_constraints` and `mnesia_id_seq`), written by 0.3 or by an
+      earlier 1.x, are read by every later 1.x.
+
+  The other modules of this package are internal, and change in any release.
   """
 
   # @dialyzer :no_return
@@ -27,11 +115,13 @@ defmodule Ecto.Adapters.Mnesia do
 
   require Logger
 
+  @doc false
   @impl Ecto.Adapter
   defmacro __before_compile__(_env), do: []
 
   # Mnesia has no connection to check out: the repository starts once its
   # tables are loaded (Connection), and the function runs.
+  @doc false
   @impl Ecto.Adapter
   def checkout(_meta, _options, function) do
     Process.put({__MODULE__, :checkout}, true)
@@ -42,11 +132,13 @@ defmodule Ecto.Adapters.Mnesia do
     ret
   end
 
+  @doc false
   @impl Ecto.Adapter
   def checked_out?(_adapter_meta) do
     Process.get({__MODULE__, :checkout}, false)
   end
 
+  @doc false
   @impl Ecto.Adapter
   def ensure_all_started(options, _type) do
     _config =
@@ -57,6 +149,7 @@ defmodule Ecto.Adapters.Mnesia do
     Application.ensure_all_started(:mnesia)
   end
 
+  @doc false
   @impl Ecto.Adapter
   def init(options \\ []) do
     config = Config.new(options)
@@ -68,6 +161,7 @@ defmodule Ecto.Adapters.Mnesia do
     {:ok, Connection.child_spec(config), config}
   end
 
+  @doc false
   @impl Ecto.Adapter
   def dumpers(:utc_datetime, type), do: [type, &Type.dump_datetime(&1, :second)]
 
@@ -85,6 +179,7 @@ defmodule Ecto.Adapters.Mnesia do
 
   def dumpers(_, type), do: [type]
 
+  @doc false
   @impl Ecto.Adapter
   def loaders(:utc_datetime, type), do: [&Type.load_datetime(&1, :second), type]
 
@@ -102,12 +197,14 @@ defmodule Ecto.Adapters.Mnesia do
 
   def loaders(_primitive, type), do: [type]
 
+  @doc false
   @impl Ecto.Adapter.Queryable
   def prepare(type, %Ecto.Query{} = query) do
     q = Query.from_ecto_query(type, query)
     {q.cache, q}
   end
 
+  @doc false
   @impl Ecto.Adapter.Queryable
   def execute(adapter_meta, _query_meta, {:cache, update, prepared}, params, _opts) do
     {:ok, result} = mnesia_call(adapter_meta, prepared, params)
@@ -128,6 +225,7 @@ defmodule Ecto.Adapters.Mnesia do
   # `prepare/2` answers `:cache`, so Ecto passes `{:cache, …}` then
   # `{:cached, …}`, as to `execute/5`; `{:nocache, …}` was the only shape
   # matched, and every stream failed.
+  @doc false
   @impl Ecto.Adapter.Queryable
   def stream(adapter_meta, query_meta, {:cache, update, prepared}, params, opts) do
     update.(prepared)
@@ -157,19 +255,21 @@ defmodule Ecto.Adapters.Mnesia do
     end
   end
 
+  @doc false
   @impl Ecto.Adapter.Schema
   def autogenerate(:id), do: nil
 
   def autogenerate(:binary_id), do: Ecto.UUID.generate()
 
-  @doc """
-  Increment autogenerated id and return new value for given source and field
-  """
+  # The next value of the autogenerated `key` of `table_name`; Record calls
+  # it when an insert has no id.
+  @doc false
   @spec next_id(atom(), atom()) :: integer()
   def next_id(table_name, key) do
     :mnesia.dirty_update_counter(Connection.id_seq({table_name, key}), 1)
   end
 
+  @doc false
   @impl Ecto.Adapter.Schema
   def insert(adapter_meta, schema_meta, params, on_conflict, returning, _opts) do
     source = Source.new(schema_meta)
@@ -192,6 +292,7 @@ defmodule Ecto.Adapters.Mnesia do
     end
   end
 
+  @doc false
   @impl Ecto.Adapter.Schema
   def insert_all(adapter_meta, schema, header, records, on_conflict, returning, [], opts),
     do: do_insert_all(adapter_meta, schema, header, records, on_conflict, returning, opts)
@@ -199,6 +300,7 @@ defmodule Ecto.Adapters.Mnesia do
   def insert_all(_, _, _, _, _, _, _placeholders, _),
     do: raise(ArgumentError, ":placeholders is not supported by mnesia")
 
+  @doc false
   @impl Ecto.Adapter.Schema
   def update(_adapter_meta, schema_meta, params, filters, returning, _opts) do
     source = Source.new(schema_meta)
@@ -230,6 +332,7 @@ defmodule Ecto.Adapters.Mnesia do
     end
   end
 
+  @doc false
   @impl Ecto.Adapter.Schema
   def delete(_adapter_meta, schema_meta, filters, returning, _opts) do
     source = Source.new(schema_meta)
@@ -254,9 +357,11 @@ defmodule Ecto.Adapters.Mnesia do
     end
   end
 
+  @doc false
   @impl Ecto.Adapter.Transaction
   def in_transaction?(_adapter_meta), do: :mnesia.is_transaction()
 
+  @doc false
   @impl Ecto.Adapter.Transaction
   def transaction(_adapter_meta, _options, function) when is_function(function, 0) do
     case :mnesia.transaction(function) do
@@ -266,6 +371,7 @@ defmodule Ecto.Adapters.Mnesia do
     end
   end
 
+  @doc false
   @impl Ecto.Adapter.Transaction
   @spec rollback(Ecto.Adapter.adapter_meta(), term()) :: no_return()
   def rollback(_adapter_meta, value) do
@@ -278,12 +384,15 @@ defmodule Ecto.Adapters.Mnesia do
     end
   end
 
+  @doc false
   @impl Ecto.Adapter.Storage
   defdelegate storage_up(config), to: Storage, as: :up
 
+  @doc false
   @impl Ecto.Adapter.Storage
   defdelegate storage_down(config), to: Storage, as: :down
 
+  @doc false
   @impl Ecto.Adapter.Storage
   defdelegate storage_status(config), to: Storage, as: :status
 
@@ -294,14 +403,17 @@ defmodule Ecto.Adapters.Mnesia do
 
     # :mnesia.create_table/2 inside a transaction aborts with
     # nested_transaction.
+    @doc false
     @impl Ecto.Adapter.Migration
     def supports_ddl_transaction?, do: false
 
+    @doc false
     @impl Ecto.Adapter.Migration
     defdelegate execute_ddl(meta, command, options), to: Mnesia.DDL
 
     # One migrator at a time over the nodes of the repository, which share
     # Mnesia's schema. :global.trans/3 retries until it has the lock.
+    @doc false
     @impl Ecto.Adapter.Migration
     def lock_for_migrations(%{nodes: nodes}, options, function) do
       resource = {__MODULE__, :migrations, Keyword.fetch!(options, :migration_source)}

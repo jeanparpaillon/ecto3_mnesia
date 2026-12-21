@@ -203,6 +203,13 @@ jobs:
       - run: mix deps.get
       - run: mix format --check-formatted
       - run: mix credo --strict
+      # ExDoc is a :dev dependency. A warning (a hidden module or type named
+      # by a public one, a link to a file that HexDocs does not have) fails
+      # the build: docs/documentation.md §4.
+      - name: mix docs
+        env:
+          MIX_ENV: dev
+        run: mix docs --warnings-as-errors
       # The PLT depends on mix.exs too (plt_add_apps, extra_applications): a PLT
       # restored from another key is updated by `mix dialyzer --plt`, never
       # used as it is.
