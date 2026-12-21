@@ -36,11 +36,24 @@ defmodule Ecto.Adapters.Mnesia.Connection do
   @impl GenServer
   def init(config) do
     config = Config.ensure_mnesia_config(config)
-
     checkout = :ets.new(@checkout_tid, [:bag])
-    state = wait_for_storage(%State{config: config, checkout: checkout})
 
-    {:ok, state}
+    # Every table, not only the adapter's own: a table on disc is loaded
+    # after Mnesia starts, and a query, which checks nothing out, would read
+    # it before then and abort with no_exists. The repository starts once
+    # they are all loaded, or fails to.
+    tables = :mnesia.system_info(:tables) -- [:schema]
+
+    case :mnesia.wait_for_tables(tables, config.timeout) do
+      :ok ->
+        {:ok, %State{config: config, checkout: checkout, storage_up: true}}
+
+      {:timeout, not_loaded} ->
+        {:stop, {:tables_not_loaded, not_loaded, config.timeout}}
+
+      {:error, reason} ->
+        {:stop, reason}
+    end
   end
 
   @impl GenServer

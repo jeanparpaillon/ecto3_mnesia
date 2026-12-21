@@ -47,6 +47,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   adapter. Migrations are never run in a transaction, which Mnesia refuses
   for a table's creation. The commands of a migration (`create table`,
   `create index`, …) are not supported yet, and raise
+* Migrations create and drop tables and indexes. A table is keyed by its
+  primary key, put first, or by `__key__` when it is composite; it is on disc
+  on the repository's nodes, an `ordered_set`, unless
+  `table(…, options: [...])` gives other Mnesia options. A table needs a
+  primary key and a column beside it. An index is one Mnesia index per
+  column, and a column stays indexed while another index uses it. Dropping a
+  table drops its counters of ids and its constraints. What Mnesia has no use
+  for (`null`, `default`, `comment`, `concurrently`, …) is passed over, as the
+  repository's `:unsupported_ddl` says: `:warn` (the default) logs a warning
+  for each, `:ignore` does not, `:raise` raises. `alter`, unique indexes,
+  constraints, `:cascade` and SQL given to `execute/1` raise
+* A repository starts once every table of Mnesia is loaded, within its
+  `:timeout`, or fails to start: a table on disc was read before it was
+  loaded, and the query aborted
 * Fix: starting a repository no longer restarts Mnesia when its directory is
   configured as a relative path
 

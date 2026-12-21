@@ -221,10 +221,14 @@ column or index, and the option:
 - **table:** `prefix`, `comment`, `engine`, `modifiers`, `options` when a
   string;
 - **column:** `default`, `null`, `size`, `precision`, `scale`, `comment`,
-  `after`, `collation`, `generated`, and the column's type, which Mnesia does
-  not keep: the type is never warned about, it is documented;
+  `after`, `collation`, `generated`, `start_value`, `increment`, `fields`,
+  and the column's type, which Mnesia does not keep: the type is never
+  warned about, it is documented. `timestamps()` gives its columns
+  `null: false`, so it is passed over twice under `:warn`;
 - **index:** `concurrently`, `using`, `include`, `only`, `nulls_distinct`,
-  `where` (the column is indexed whole), `comment`, `options`, `prefix`;
+  `where` (the column is indexed whole), `comment`, `options`, `prefix`, and
+  the direction of a column (`{:desc, :title}`); a column given as an SQL
+  expression (a string) raises;
 - **reference:** `on_delete` and `on_update` other than `:nothing` (always
   warned, §5), `validate`, `match`, `with`, `prefix`.
 

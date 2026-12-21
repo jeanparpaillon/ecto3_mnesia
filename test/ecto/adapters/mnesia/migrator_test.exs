@@ -74,17 +74,6 @@ defmodule Ecto.Adapters.Mnesia.EctoMigratorTest do
     assert versions() == [3]
   end
 
-  test "an unsupported command raises" do
-    defmodule Create do
-      use Ecto.Migration
-
-      def change, do: create(table(:ecto_migrator_test_posts))
-    end
-
-    assert_raise ArgumentError, ~r/is not supported/, fn -> migrate([{4, Create}], :up) end
-    assert versions() == []
-  end
-
   defp migrate(migrations, direction),
     do: Ecto.Migrator.run(Repo, migrations, direction, all: true, log: false)
 
