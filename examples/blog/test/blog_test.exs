@@ -10,8 +10,7 @@ defmodule BlogTest do
   alias Blog.Repo
 
   setup do
-    # The comments first, then the posts they reference.
-    Repo.delete_all(Comment)
+    # The comments go with their posts: on_delete: :delete_all.
     Repo.delete_all(Post)
     :ok
   end
@@ -31,9 +30,26 @@ defmodule BlogTest do
     assert %Post{id: id} = Repo.get_by!(Post, title: "Hello again")
     assert id == post.id
 
-    assert {2, _} = Repo.delete_all(from(c in Comment, where: c.post_id == ^post.id))
     {:ok, _} = Repo.delete(read)
     assert Repo.get(Post, post.id) == nil
+  end
+
+  test "deleting a post deletes its comments" do
+    {:ok, post} = %Post{} |> Post.changeset(%{title: "Gone"}) |> Repo.insert()
+
+    {:ok, _} =
+      %Comment{} |> Comment.changeset(%{body: "With it", post_id: post.id}) |> Repo.insert()
+
+    {:ok, _} = Repo.delete(post)
+    assert Repo.all(from(c in Comment, where: c.post_id == ^post.id)) == []
+  end
+
+  test "a second post with the same title fails on its unique index" do
+    {:ok, post} = %Post{} |> Post.changeset(%{title: "Once"}) |> Repo.insert()
+    refute post.published
+
+    assert {:error, changeset} = %Post{} |> Post.changeset(%{title: "Once"}) |> Repo.insert()
+    assert {"has already been taken", _} = changeset.errors[:title]
   end
 
   test "a comment on a post that does not exist fails on its foreign key" do

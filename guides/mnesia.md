@@ -66,6 +66,14 @@ name other nodes, or `ram_copies`. Mnesia keeps the copies in step.
 `Ecto.Adapters.Mnesia` describes the options under "Options" and "Table
 options".
 
+A write reaches the disc a moment after its transaction commits: Mnesia
+logs it with a short delay. A VM that stops its applications, as a release
+does on `stop`, writes the log first, but one that halts without stopping
+them loses the writes of its last moment on that node. `mix run` halts
+after its script: a script that writes ends with `:mnesia.sync_log()`, as
+the example's `scripts/insert_posts.exs` does. A copy of the table on
+another node, of the `:nodes` of the repository, keeps them too.
+
 When the repository starts, it waits for every table of Mnesia to be
 loaded, within its `:timeout`, 15 seconds by default. A table on disc is
 loaded after Mnesia starts, and a query that ran before would find no

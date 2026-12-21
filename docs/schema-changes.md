@@ -1,13 +1,14 @@
 # Migrations that change a table
 
 How migrations alter a table that holds records, how unique indexes are
-enforced, what `on_delete` and `on_update` do, and how the old API is
-removed. It is the design of feature
-[#12](https://github.com/jeanparpaillon/ecto3_mnesia/issues/12), part of the
-story [#9](https://github.com/jeanparpaillon/ecto3_mnesia/issues/9), milestone
-`v1 2: Complete and fast`. It builds on [migrations.md](migrations.md), the
-design of workstream 2, whose decisions hold here unless this page says
-otherwise. It ends with the tasks of workstream 4.
+enforced, what `on_delete` and `on_update` do, and how the old API was
+removed, and why the code does it the way it does. It was the design of
+feature [#12](https://github.com/jeanparpaillon/ecto3_mnesia/issues/12),
+part of the story [#9](https://github.com/jeanparpaillon/ecto3_mnesia/issues/9).
+It builds on [migrations.md](migrations.md), the design of workstream 2,
+whose decisions hold here unless this page says otherwise. What a user does
+is in the guide, [guides/migrations.md](../guides/migrations.md); the
+rationale stays here.
 
 ecto_sql is read at 3.11.3 and 3.15.0. Where they differ, the difference is
 named.
@@ -24,11 +25,6 @@ API (`mix mnesia.migrate`, `Ecto.Adapters.Mnesia.Migration`,
 `Ecto.Adapters.Mnesia.Migrator`) is gone, and migrations are the only way to
 create a table.
 
-**Done when**, from #12: in `examples/blog`, a migration alters a table that
-already holds records and adds a unique index, a duplicate insert returns a
-changeset error, and `mix ecto.rollback` undoes both, in CI; and `mix
-mnesia.migrate` no longer exists.
-
 Out of scope:
 
 - **SQL expressions.** `create constraint(…, check: …)` and `exclude: …`, a
@@ -38,18 +34,18 @@ Out of scope:
   Mnesia has no rename, and copying every record into a new table is neither
   atomic nor cheap. Renaming a column or an index is in scope.
 - **`on_conflict` given as a query or a keyword list** (`on_conflict: [inc:
-  [count: 1]]`, which Ecto turns into a query). It fails today with a
-  `FunctionClauseError`; here it raises an `ArgumentError` that says so, and
-  a feature of its own can implement it.
+  [count: 1]]`, which Ecto turns into a query). It raises an
+  `ArgumentError` that says so, where it failed with a
+  `FunctionClauseError`, and a feature of its own can implement it.
 - Everything [migrations.md](migrations.md) §1 leaves out: writes without a
   schema, `mix ecto.dump`/`load`, tables over other nodes than the
   repository's.
 
 ## 2. What ecto_sql sends
 
-Commands that reach `execute_ddl/3` and that this feature handles. Today
-each one raises "not supported yet" with the link to #12
-(`Mnesia.DDL.not_yet!/1`), or falls through to "not supported".
+Commands that reach `execute_ddl/3` and that this feature handles. Before
+it, each one raised "not supported yet" with the link to #12, or fell
+through to "not supported".
 
 | Command | From |
 |---|---|
@@ -89,11 +85,13 @@ on both.
   `fields`) are plain data of the stored struct, matched without the module.
 - **The table property goes to version 2.** An index becomes `name =>
   %{columns: [atom()], unique: boolean(), nulls_distinct: boolean()}`, and
-  the property gains `defaults: %{column => term()}` (§4.5). `Source` reads
-  versions 1 and 2, a version 1 index being `unique: false`. A build from
-  before this change raises on version 2 rather than ignore a unique index it
-  does not know. No release has written version 1, but tables made on
-  `master` since 2.3 have it.
+  the property gains `defaults: %{column => term()}` (§4.5), the literal
+  `:default` of each column, from `create table` as from `alter`, so that
+  `:default_all` works on any column. `Source` reads versions 1 and 2, a
+  version 1 index being `unique: false`. A build from before this change
+  raises on version 2 rather than ignore a unique index it does not know. No
+  release has written version 1, but tables made on `master` after 2.3 and
+  before 4.2 have it.
 - **A unique index is checked by the adapter, in the write's
   transaction.** Mnesia has no unique secondary index. Before a record is
   written, `index_read` on an indexed column of each unique index finds the
@@ -110,8 +108,8 @@ on both.
   `unique_constraint/3`, and into `Ecto.ConstraintError` otherwise. The
   default name of `unique_index(:posts, [:title])` is `posts_title_index`,
   which is also the default of `unique_constraint(:title)`.
-- **`insert_all` raises on a violated constraint.** It returns `{0, nil}`
-  today, which hides a duplicate. SQL adapters raise, and so does this one,
+- **`insert_all` raises on a violated constraint.** It returned `{0, nil}`
+  before, which hid a duplicate. SQL adapters raise, and so does this one,
   with `Ecto.Adapters.Mnesia.Error`.
 - **`on_conflict` honours unique indexes.**
   - `:nothing` with no `conflict_target` skips a record that conflicts on the
@@ -121,10 +119,10 @@ on both.
     other violation is a constraint error. Columns that match neither raise
     an `ArgumentError`, as PostgreSQL refuses them.
   - `:replace_all`, `{:replace, …}` and `{:replace_all_except, …}` with no
-    `conflict_target` keep today's meaning, the primary key.
+    `conflict_target` keep their meaning of before, the primary key.
   - `{:unsafe_fragment, _}` raises.
   - The checks read the table's property, not the schema, so they work
-    without a schema too. `Source.uniques/2`, which reads the schema, goes.
+    without a schema too. `Source.uniques/2`, which read the schema, went.
 - **`alter` rewrites the records with `:mnesia.transform_table/3,4`.** It
   is one schema transaction, which also drops and rebuilds the Mnesia
   indexes of the table (`mnesia_schema:make_transform/4`). It is O(n) in the
@@ -135,7 +133,7 @@ on both.
   new table and a copy of the records is the way, and it is the user's to
   write.
 - **`references` keeps a table consistent, both ways.** A record whose
-  foreign key names no record is refused, as today, and a record that is
+  foreign key names no record is refused, as before, and a record that is
   still referenced follows the reference's `on_delete` and `on_update`.
   `:nothing` and `:restrict` refuse the delete or the update, with
   `{:invalid, [foreign_key: name]}`, which `no_assoc_constraint/3` and
@@ -143,7 +141,7 @@ on both.
   defers the check to the end of the statement and `:restrict` does not.
   Mnesia checks a write when it happens, so the two are the same here.
   A reference registered before this change has no action and counts as
-  `:nothing`: deleting a referenced record, which leaves an orphan today,
+  `:nothing`: deleting a referenced record, which left an orphan before,
   is refused. The CHANGELOG says so.
 - **A check or exclusion constraint always raises.** It is an SQL
   expression. `drop constraint` drops a foreign key by its name, which is
@@ -163,9 +161,9 @@ machinery of `Connection` (`add_waited_schemas`): `checkout/3` stays, as
 
 `Source` keeps reading the layout from the table, and the primary key from
 the schema when the table has no property (0.3). A table that does not exist
-raises `Ecto.Adapters.Mnesia.Error` with `{:no_exists, table}`; today
-`Source` builds the layout from the schema instead, for the old API to create
-the table.
+raises `Ecto.Adapters.Mnesia.Error` with `{:no_exists, table}`, where
+`Source` built the layout from the schema, for the old API to create the
+table.
 
 The conversion of the old foreign keys (§3) runs in `Connection.init/1`,
 once the tables are loaded, and is idempotent. A test writes a
@@ -218,13 +216,13 @@ else.
 ### 4.3 Upserts on unique indexes
 
 `upsert/4` in `Ecto.Adapters.Mnesia` reads the conflict from the table
-instead of through `repo.one/1` with the schema. It reads the record with
+where it read it through `repo.one/1` with the schema. It reads the record with
 the same key, then the records each unique index finds as in §4.2. Which of
 them is a conflict, and which is an error, follows `conflict_target` as §3
 says. When `{:replace, fields}` conflicts on a unique index, it updates the
 record found, by its key.
 
-`insert_all` aborts and raises on a violation, instead of `{0, nil}`.
+`insert_all` aborts and raises on a violation.
 
 ### 4.4 `alter table`
 
@@ -236,7 +234,7 @@ that a mistake in the migration changes nothing.
 
 - **`add`** appends the attribute. `transform_table` writes the column's
   `:default` into every record (`nil` without one), and the property records
-  it (§4.5). A `fragment` default raises. With `references`, the foreign key
+  it (§3). A `fragment` default raises. With `references`, the foreign key
   is registered, and the existing records are checked against it unless the
   reference has `validate: false`. `add_if_not_exists` does nothing for an
   attribute that exists.
@@ -257,7 +255,8 @@ that a mistake in the migration changes nothing.
   property (primary key, indexes, defaults) and the foreign keys from and to
   the column follow the new name. A key column may be renamed.
 
-Every command empties Ecto's query cache, as now: the layout has changed.
+Every command empties Ecto's query cache, as every DDL command does: the
+layout has changed.
 
 The property and Mnesia's `user_properties` must survive `transform_table`;
 a test proves it, since the code relies on it.
@@ -299,38 +298,41 @@ Mnesia depends on an index.
 name, as §3 says. `create constraint` raises for good, with a message that
 says why, instead of "not supported yet".
 
-`not_yet!/1` and the `{:not_yet, …}` warnings of `on_delete`/`on_update`
-are gone once this task is done: nothing of #12 is left to do.
+Nothing of #12 is "not supported yet": what a migration asks is done, or
+raises for good.
 
 ### 4.6 The example and the guide
 
-`examples/blog` gains a migration that runs on records:
+`examples/blog` has a fourth migration, which runs on a table that holds
+records: `alter table(:posts)` adds `published`, `default: false`, and the
+index of the titles becomes unique (`drop index`, then `create
+unique_index`, which takes the same name). `Blog.Post` has the field and
+`unique_constraint(:title)`, and the comments reference their post with
+`on_delete: :delete_all`.
 
-```elixir
-alter table(:posts) do
-  add :published, :boolean, default: false
-end
+The CI job migrates up to the third migration, inserts posts with
+`scripts/insert_posts.exs` (through a schema of the posts as they were, since
+`Blog.Post` has a field the table does not have yet), migrates the rest, and
+checks with `scripts/published.exs` that they read `published: false`, each
+step in a VM of its own. Its tests prove that a second post with the same
+title returns `{:error, changeset}` with an error on `:title`, and that
+deleting a post deletes its comments; then `mix ecto.rollback --all` and
+`scripts/rolled_back.exs`.
 
-create unique_index(:posts, [:title])
-```
+Writing that job showed what a test inside one VM hides: a commit reaches
+the log on disc a moment after it returns (Mnesia's log is a `disk_log`,
+written with a delay), and `mix run` halts the VM as soon as its script
+returns, before the log is written. The insert script ends with
+`:mnesia.sync_log()`, and guides/mnesia.md says so for any script that
+writes.
 
-`Blog.Post` gains the field and `unique_constraint(:title)`. The CI job
-migrates up to the version before it, inserts posts with `mix run`,
-migrates the rest, and checks that the posts read `published: false`. The
-tests prove that a second post with the same title returns `{:error,
-changeset}` with the error on `:title`. Then `mix ecto.rollback --all`, and
-`scripts/rolled_back.exs` as now. The comments' `references(:posts)` takes
-`on_delete: :delete_all`, and a test deletes a post with comments.
-
-[guides/migrations.md](../guides/migrations.md), where the README's
-"Migrations" section went (#13), lists what is supported. Its "Not
-supported yet" section is gone, and what always raises is listed, with the
-reason: check and exclusion constraints, partial unique indexes, SQL
-defaults, renaming a table. It says what costs: `alter` rewrites every
-record, writes to a table with a unique index are serialised, and an
-action on an unindexed foreign key reads the whole table. The guides quote
-`examples/blog` (`test/docs_test.exs`): a line of the example that changes
-changes the guide that quotes it, and the new migration is quoted there.
+[guides/migrations.md](../guides/migrations.md) lists what is supported,
+what always raises and why (SQL in any form, a table without a key, a change
+of the key, renaming a table, a `:bag`, dropping a referenced table), and
+what costs: `alter` rewrites every record, writes to a table with a unique
+index are serialised, and an action or a query on an unindexed foreign key
+reads the whole table. The guides quote `examples/blog`
+(`test/docs_test.exs`), the fourth migration included.
 
 ## 5. Tests
 
@@ -352,47 +354,14 @@ changes the guide that quotes it, and the new migration is quoted there.
 - Each action of §4.5 on delete and update, a refused one undoing the
   statement, a cycle of `:delete_all`, and `drop … :cascade`.
 - The conversion of a foreign key written as 0.3 wrote it (§4.1).
-- The example in CI (§4.6), which alone proves that the alter and the
-  index are on disc after the VM stops.
+- The example in CI (§4.6), which alone proves that the records, the alter
+  and the index are on disc after the VM stops.
 - CI's lowest job (ecto_sql 3.11): `:default_all` is a 3.15 value, and its
   tests are skipped below it by the version of ecto_sql, not left out.
 
 ## 6. Checks
 
-Each task passes what [migrations.md](migrations.md) §7 lists: on the newest
-toolchain, `mix compile --warnings-as-errors` with and without ecto_sql,
+A change here passes what [migrations.md](migrations.md) §7 lists: on the
+newest toolchain, `mix compile --warnings-as-errors` with and without ecto_sql,
 `mix test`, `mix format --check-formatted`, `mix credo --strict`,
-`mix dialyzer`, the example, and CI with its lowest job. Each task adds its
-lines to `CHANGELOG.md`.
-
-**Workstream 3** (Query speed) is done. Task 3.3 rewrote how `update/6`,
-`delete/5`, `update_all` and `delete_all` read their records
-(`Query.MatchSpec.read_filtered/2`, [performance.md](performance.md) §5.2),
-and 4.3 and 4.5 add a call per record they write or delete, on top of it.
-
-## 7. Open questions
-
-- **`on_conflict` as a query** (`[set: …]`, `[inc: …]`): a feature of its
-  own after this one, or a task of this workstream? This plan raises a clear
-  error and leaves it out.
-- **Defaults on `create`.** This plan records a literal `:default` in the
-  property for `add` and the `:default_all` action. In `create table` it is
-  passed over today, "Mnesia has no use for it". Should it be recorded there
-  too, so that `:default_all` works on a column made by `create`? The plan
-  says yes: recording it is free, and the warning goes.
-
-## 8. Tasks
-
-Workstream 4, milestone `v1 2: Complete and fast`, each a sub-issue of #12.
-
-| Task | Outcome | Requires |
-|---|---|---|
-| 4.1 ([#28](https://github.com/jeanparpaillon/ecto3_mnesia/issues/28)) | The old API is gone: migrations create every table, and foreign keys of 0.3 are converted | — |
-| 4.2 ([#29](https://github.com/jeanparpaillon/ecto3_mnesia/issues/29)) | A unique index refuses a duplicate as a changeset error | 4.1 |
-| 4.3 ([#30](https://github.com/jeanparpaillon/ecto3_mnesia/issues/30)) | `on_conflict` and `conflict_target` work on unique indexes, and `insert_all` raises on a violation | 4.2 |
-| 4.4 ([#31](https://github.com/jeanparpaillon/ecto3_mnesia/issues/31)) | `alter table` adds, modifies, removes and renames columns of a table holding records | 4.2 |
-| 4.5 ([#32](https://github.com/jeanparpaillon/ecto3_mnesia/issues/32)) | `on_delete`, `on_update` and `drop … mode: :cascade` keep references consistent, and `drop constraint` drops a foreign key | 4.4 |
-| 4.6 ([#33](https://github.com/jeanparpaillon/ecto3_mnesia/issues/33)) | The example alters a table holding records and adds a unique index, in CI, and the README lists what is supported | 4.3, 4.5 |
-
-4.3 and 4.4 can run in parallel once 4.2 is done. A skill for the
-workstream, as for workstreams 1 to 3, comes with the issues.
+`mix dialyzer`, the example, and CI with its lowest job.

@@ -11,8 +11,8 @@ What the pages say of the code changes with it: a change that users see
 changes its guide in the same commit, and the tests of §3 fail when a page
 quotes code the example lacks. Feature
 [#12](https://github.com/jeanparpaillon/ecto3_mnesia/issues/12) (workstream
-4, [schema-changes.md](schema-changes.md)) adds to `guides/migrations.md`
-as each of its tasks lands.
+4, [schema-changes.md](schema-changes.md)) added to `guides/migrations.md`
+as each of its tasks landed.
 
 ## 1. Goal
 

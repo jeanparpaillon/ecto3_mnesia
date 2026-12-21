@@ -34,7 +34,7 @@ the order of the migration, its primary key first:
     # their id, so a :set rather than the default :ordered_set.
     create table(:comments, options: [type: :set]) do
       add :body, :text
-      add :post_id, references(:posts)
+      add :post_id, references(:posts, on_delete: :delete_all)
     end
 ```
 
@@ -149,7 +149,22 @@ raises: check the value in a changeset.
 
 `alter table` changes the columns of a table that holds records, with
 `add`, `add_if_not_exists`, `modify`, `remove` and `remove_if_exists`, and
-`rename table(:posts), :title, to: :headline` renames one.
+`rename table(:posts), :title, to: :headline` renames one. The example
+adds a column to its posts, and makes their titles unique, once the table
+holds posts:
+
+```elixir
+    # On a table that holds posts: each one is rewritten, published: false.
+    alter table(:posts) do
+      add :published, :boolean, default: false
+    end
+
+    # Titles become unique. The unique index takes the name of the index of
+    # the third migration, which goes first; creating it checks the posts
+    # already there.
+    drop index(:posts, [:title])
+    create unique_index(:posts, [:title])
+```
 
 - **`add` and `remove` rewrite every record of the table**, with
   `:mnesia.transform_table/3`: `add` writes the column's `:default`, or
@@ -177,6 +192,40 @@ raises: check the value in a changeset.
   atomic nor cheap. `rename table(…), to: table(…)` raises.
 - **`:default`** is a value, kept for the column: `fragment/1` is SQL, and
   raises.
+
+## What always raises
+
+What Mnesia cannot do raises an `ArgumentError` before the command runs,
+whatever `:unsupported_ddl` says, since passing over it would leave a table
+other than the one the migration describes:
+
+- **SQL**: `execute/1` with a string, a check or an exclusion of
+  `create constraint`, a unique index with `where:`, a `fragment/1`
+  default, and a column of an index given as a string. Mnesia runs no SQL,
+  and leaving one out would accept records it refuses, or refuse records
+  it accepts.
+- **A table without a primary key**, or of its key alone: Mnesia keys a
+  record by its first attribute.
+- **A change of the primary key**: Mnesia keys every record by it, and has
+  no way to change that in place.
+- **Renaming a table**: Mnesia has no rename, and a copy is neither atomic
+  nor cheap.
+- **`type: :bag`**: a bag holds several records under one key, which a
+  primary key forbids.
+- **Dropping a table that another references**, without `mode: :cascade`:
+  its foreign keys would reference nothing.
+
+## What costs
+
+- **`add` and `remove` rewrite every record** of their table, and a large
+  one takes as long as reading and writing all of it.
+- **Creating a unique index reads every record** of its table, and **the
+  writes to a table with a unique index are serialised**, each locking the
+  table while it checks the index.
+- **A foreign key without an index** costs a read of its whole table at
+  each delete or update of a record it references, when it has an
+  `on_delete` or an `on_update`, and at each query that filters on it.
+  Index the column of a foreign key, as the example indexes `post_id`.
 
 ## What Mnesia has no use for
 

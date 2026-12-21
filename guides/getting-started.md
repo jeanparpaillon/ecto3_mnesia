@@ -141,7 +141,7 @@ defmodule Blog.Repo.Migrations.CreateComments do
     # their id, so a :set rather than the default :ordered_set.
     create table(:comments, options: [type: :set]) do
       add :body, :text
-      add :post_id, references(:posts)
+      add :post_id, references(:posts, on_delete: :delete_all)
     end
 
     create index(:comments, [:post_id])
@@ -158,8 +158,38 @@ mix ecto.migrate
 Mnesia keeps no column type, so `:string` and `:text` only tell the reader
 what the column holds. `options:` takes the options of a Mnesia table:
 here, a `:set` instead of an `:ordered_set`. A reference is a foreign key,
-checked when a record is written. `mix ecto.rollback` undoes a migration.
-What a migration can do on Mnesia is described in
+checked when a record is written: a comment names a post that exists, and
+`on_delete: :delete_all` deletes the comments of a post deleted.
+`mix ecto.rollback` undoes a migration.
+
+A third migration indexes the titles of the posts, which the example reads
+by title:
+
+```elixir
+    create index(:posts, [:title])
+```
+
+Later, with posts in the table, a fourth adds a column and makes the titles
+unique. Each post already there is rewritten with the default of the new
+column, and creating the unique index checks that no two of them share a
+title:
+
+```elixir
+  def change do
+    # On a table that holds posts: each one is rewritten, published: false.
+    alter table(:posts) do
+      add :published, :boolean, default: false
+    end
+
+    # Titles become unique. The unique index takes the name of the index of
+    # the third migration, which goes first; creating it checks the posts
+    # already there.
+    drop index(:posts, [:title])
+    create unique_index(:posts, [:title])
+  end
+```
+
+What a migration can do on Mnesia, and what it costs, is described in
 [Migrations](migrations.md).
 
 ## Schemas
@@ -177,6 +207,7 @@ defmodule Blog.Post do
   schema "posts" do
     field(:title, :string)
     field(:body, :string)
+    field(:published, :boolean, default: false)
     has_many(:comments, Blog.Comment)
 
     timestamps()
@@ -184,8 +215,9 @@ defmodule Blog.Post do
 
   def changeset(post, params) do
     post
-    |> cast(params, [:title, :body])
+    |> cast(params, [:title, :body, :published])
     |> validate_required([:title])
+    |> unique_constraint(:title)
   end
 end
 ```
@@ -249,6 +281,14 @@ changeset rather than raised:
     assert {"does not exist", _} = changeset.errors[:post_id]
 ```
 
+A second post with the same title is refused by the unique index, which
+`unique_constraint(:title)` turns into an error of the changeset:
+
+```elixir
+    assert {:error, changeset} = %Post{} |> Post.changeset(%{title: "Once"}) |> Repo.insert()
+    assert {"has already been taken", _} = changeset.errors[:title]
+```
+
 A query reads by key, or through an index, when its `where` holds `==` or
 `in` on the primary key or on an indexed column. Any other query reads the
 whole table, so index what you filter on. What Ecto does on SQL and this
@@ -263,8 +303,7 @@ emptying the tables:
 
 ```elixir
   setup do
-    # The comments first, then the posts they reference.
-    Repo.delete_all(Comment)
+    # The comments go with their posts: on_delete: :delete_all.
     Repo.delete_all(Post)
     :ok
   end

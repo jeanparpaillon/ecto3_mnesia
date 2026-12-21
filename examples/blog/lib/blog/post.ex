@@ -7,6 +7,7 @@ defmodule Blog.Post do
   schema "posts" do
     field(:title, :string)
     field(:body, :string)
+    field(:published, :boolean, default: false)
     has_many(:comments, Blog.Comment)
 
     timestamps()
@@ -14,7 +15,8 @@ defmodule Blog.Post do
 
   def changeset(post, params) do
     post
-    |> cast(params, [:title, :body])
+    |> cast(params, [:title, :body, :published])
     |> validate_required([:title])
+    |> unique_constraint(:title)
   end
 end

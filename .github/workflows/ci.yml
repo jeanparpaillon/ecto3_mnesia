@@ -198,7 +198,14 @@ jobs:
       - run: mix deps.get
       - run: mix compile --warnings-as-errors
       - run: mix ecto.create
+      # The last migration alters a table that holds records: posts are
+      # written before it, as the application wrote them, and read after it,
+      # each in a VM of its own, so that what reached the disc is read.
+      - run: mix ecto.migrate --to 20261221000003
+      - run: mix run scripts/insert_posts.exs
       - run: mix ecto.migrate
+      - name: The posts written before the migration read published false
+        run: mix run scripts/published.exs
       # In a VM started after the migrations: the versions recorded reached
       # the disc. The alias of `mix test` would migrate again, and hide it.
       - name: Every migration is up

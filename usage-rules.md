@@ -28,7 +28,7 @@ on [HexDocs](https://hexdocs.pm/ecto3_mnesia) say more:
 ```elixir
     create table(:comments, options: [type: :set]) do
       add :body, :text
-      add :post_id, references(:posts)
+      add :post_id, references(:posts, on_delete: :delete_all)
     end
 ```
 
@@ -93,13 +93,12 @@ config :blog, Blog.Repo,
 ## Tests
 
 - No sandbox: `Ecto.Adapters.SQL.Sandbox` does not work on Mnesia. Tests
-  that share tables are `async: false`, and empty them in `setup`, the
-  records that reference others first:
+  that share tables are `async: false`, and empty them in `setup`, where
+  `on_delete: :delete_all` takes the comments with their posts:
 
 ```elixir
   setup do
-    # The comments first, then the posts they reference.
-    Repo.delete_all(Comment)
+    # The comments go with their posts: on_delete: :delete_all.
     Repo.delete_all(Post)
     :ok
   end

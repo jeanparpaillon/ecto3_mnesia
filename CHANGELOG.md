@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [tbd]
 
+* `examples/blog` alters its posts once the table holds records, makes their
+  titles unique, and deletes the comments of a post with it, in CI. The
+  migrations guide says what always raises, and why, and what costs; the
+  guide "What Mnesia changes" says that a write reaches the disc a moment
+  after its commit, so a script run by `mix run` ends with
+  `:mnesia.sync_log()`
+
 * A record that a foreign key references can no longer be deleted, nor its
   referenced column changed: `on_delete` and `on_update` are honoured
   (`:nothing`, `:restrict`, `:delete_all`, `:nilify_all`, `{:nilify, cols}`,

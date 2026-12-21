@@ -247,10 +247,12 @@ traps exits, and its `terminate/2` calls `:mnesia.sync_log/0`.
 
 `examples/blog`, a Mix project of its own that depends on the repository by
 path, on `ecto ~> 3.15` and `ecto_sql ~> 3.15`, with a repository on Mnesia
-and three migrations: `posts`, `comments` (referencing `posts`, an index on
-`post_id`), and an index on `posts.title`. Its tests, in a VM started after
-the migrations, insert, read with a preload, and check the foreign key. CI
-runs, in it: `mix ecto.create`, `mix ecto.migrate`, `mix test`,
+and three migrations of this feature: `posts`, `comments` (referencing
+`posts`, an index on `post_id`), and an index on `posts.title`; a fourth,
+of feature #12, alters `posts` once it holds records
+([schema-changes.md](schema-changes.md) §4.6). Its tests, in a VM started
+after the migrations, insert, read with a preload, and check the foreign
+key. CI runs, in it: `mix ecto.create`, `mix ecto.migrate`, `mix test`,
 `mix ecto.rollback --all`, then checks that only `schema_migrations` and the
 adapter's own tables are left, empty (`scripts/rolled_back.exs`). The
 example is what the guides quote (`test/docs_test.exs`), and what the
