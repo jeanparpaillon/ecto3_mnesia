@@ -92,9 +92,9 @@ defmodule Ecto.Adapters.Mnesia.UnsupportedDDLTest do
        [:prefix, :comment, :engine, :modifiers, :options],
        &Map.has_key?(%Ecto.Migration.Table{}, &1)
      )},
+    # Its default: "x" is no option passed over: the table property keeps it.
     {"column unsupported_ddl_options.a",
      [
-       :default,
        :null,
        :size,
        :comment,
@@ -150,6 +150,9 @@ defmodule Ecto.Adapters.Mnesia.UnsupportedDDLTest do
     assert count(log, "Mnesia has no use for it") == expected
     for message <- @not_yet, do: assert(count(log, message) == 1, "#{message} in #{log}")
     assert @table in :mnesia.system_info(:tables)
+
+    assert {:ecto3_mnesia, %{defaults: %{a: "x"}}} =
+             List.keyfind(:mnesia.table_info(@table, :user_properties), :ecto3_mnesia, 0)
   end
 
   test ":ignore logs none, but what 1.0 will do" do

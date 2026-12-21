@@ -24,8 +24,9 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
     # :unsupported_ddl. The type of a column is never warned about: Mnesia
     # keeps none, and guides/migrations.md says so.
     @table_options [:prefix, :comment, :engine, :modifiers]
+    # :default is not one: a literal is kept in the table property, a fragment
+    # raises.
     @column_options [
-      :default,
       :null,
       :size,
       :precision,
@@ -103,6 +104,14 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
         for {column, _opts, %Reference{} = reference} <- columns,
             do: foreign_key!(name, attributes, column, reference)
 
+      defaults =
+        for {column, opts, _type} <- columns,
+            {:ok, default} <- [default!(name, column, opts)],
+            into: %{},
+            do: {column, default}
+
+      property = %{Property.new(primary_key) | defaults: defaults}
+
       passed_over =
         table_passed_over(table, name) ++
           for {column, opts, type} <- columns,
@@ -111,7 +120,7 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
 
       {passed_over,
        fn ->
-         if create_table(name, kind, attributes, primary_key, options, meta.timeout) == :created,
+         if create_table(name, kind, attributes, property, options, meta.timeout) == :created,
            do: Enum.each(references, &register!/1)
        end}
     end
@@ -156,7 +165,44 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
       {[], fn -> rename_index(table, name, new_name) end}
     end
 
-    defp plan(_meta, {:alter, %Table{}, _subcommands} = command), do: not_yet!(command)
+    # Each subcommand is a schema transaction of its own, and none can be
+    # undone: the whole command is checked first, against the attributes the
+    # table will have at each step, so that a mistake changes nothing.
+    defp plan(_meta, {:alter, %Table{} = table, subcommands}) do
+      name = table_name(table)
+      attributes = attributes_of!(name)
+      %{primary_key: primary_key} = metadata!(name, attributes)
+
+      {runs, _attributes, passed_over} =
+        Enum.reduce(subcommands, {[], attributes, table_passed_over(table, name)}, fn
+          subcommand, {runs, attributes, passed_over} ->
+            {run, attributes, more} = alter!(name, attributes, primary_key, subcommand)
+            {[run | runs], attributes, passed_over ++ more}
+        end)
+
+      {passed_over, fn -> runs |> Enum.reverse() |> Enum.each(& &1.()) end}
+    end
+
+    # Mnesia has no rename, and a copy of the records is neither atomic nor
+    # cheap: it is the user's to write.
+    defp plan(_meta, {:rename, %Table{} = from, %Table{} = to}) do
+      raise ArgumentError,
+            "table #{table_name(from)} cannot be renamed to #{table_name(to)}: Mnesia has " <>
+              "no rename. Create the new table, and copy the records in a migration"
+    end
+
+    defp plan(_meta, {:rename, %Table{} = table, from, to}) do
+      name = table_name(table)
+      attributes = attributes_of!(name)
+      existing!(name, attributes, from)
+
+      if to in attributes do
+        raise ArgumentError, "column #{name}.#{to} already exists"
+      end
+
+      {[], fn -> rename_column(name, from, to) end}
+    end
+
     defp plan(_meta, {_kind, %Constraint{}} = command), do: not_yet!(command)
     defp plan(_meta, {_kind, %Constraint{}, _mode} = command), do: not_yet!(command)
 
@@ -253,8 +299,8 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
       if is_binary(table.options), do: met ++ [{subject, :options}], else: met
     end
 
-    defp create_table(name, kind, attributes, primary_key, options, timeout) do
-      property = Property.user_property(Property.new(primary_key))
+    defp create_table(name, kind, attributes, property, options, timeout) do
+      property = Property.user_property(property)
 
       options =
         [attributes: attributes, record_name: name, user_properties: [property]] ++ options
@@ -349,6 +395,346 @@ if Code.ensure_loaded?(Ecto.Adapter.Migration) do
     end
 
     defp register!(foreign_key), do: :ok = Constraints.register(foreign_key)
+
+    ###
+    ### Columns (alter)
+    ###
+
+    # What a subcommand of alter does to the table, checked: the function
+    # that runs it, the attributes after it, and what it passes over.
+    defp alter!(table, attributes, primary_key, {:add_if_not_exists, column, type, opts}) do
+      if column in attributes,
+        do: {fn -> :ok end, attributes, []},
+        else: alter!(table, attributes, primary_key, {:add, column, type, opts})
+    end
+
+    defp alter!(table, attributes, _primary_key, {:add, column, type, opts}) do
+      if column in attributes do
+        raise ArgumentError, "column #{table}.#{column} already exists"
+      end
+
+      if opts[:primary_key], do: key_never_changes!(table, column)
+
+      default = default!(table, column, opts)
+      attributes = attributes ++ [column]
+      reference = reference!(table, attributes, column, type)
+
+      # Every record gets the default: it must name a record, as any value
+      # of a foreign key.
+      with %Constraints.Reference{} <- reference,
+           {:ok, value} when value != nil <- default,
+           true <- validate?(type) and :mnesia.table_info(table, :size) > 0 do
+        check_values!(reference, [value])
+      end
+
+      {fn -> add_column(table, column, default, reference) end, attributes,
+       altered_passed_over(table, column, opts, type)}
+    end
+
+    defp alter!(table, attributes, primary_key, {:remove_if_exists, column}),
+      do: remove_if_exists!(table, attributes, primary_key, column)
+
+    defp alter!(table, attributes, primary_key, {:remove_if_exists, column, _type}),
+      do: remove_if_exists!(table, attributes, primary_key, column)
+
+    # The type and options are what ecto_sql's rollback adds back.
+    defp alter!(table, attributes, primary_key, {:remove, column, _type, _opts}),
+      do: alter!(table, attributes, primary_key, {:remove, column})
+
+    defp alter!(table, attributes, primary_key, {:remove, column}) do
+      existing!(table, attributes, column)
+      if column in primary_key, do: key_never_changes!(table, column)
+
+      case references(&(&1.to_table == table and &1.to_column == column and &1.table != table)) do
+        [] ->
+          :ok
+
+        references ->
+          raise ArgumentError,
+                "column #{table}.#{column} cannot be removed: the foreign keys " <>
+                  "#{Enum.map_join(references, ", ", & &1.name)} reference it. Drop them first"
+      end
+
+      {fn -> remove_column(table, column) end, List.delete(attributes, column), []}
+    end
+
+    # Mnesia stores any term: no record is rewritten.
+    defp alter!(table, attributes, primary_key, {:modify, column, type, opts}) do
+      existing!(table, attributes, column)
+
+      # primary_key: given, it must say what the column already is.
+      with {:ok, key?} <- Keyword.fetch(opts, :primary_key),
+           true <- key? == true != column in primary_key do
+        key_never_changes!(table, column)
+      end
+
+      default = default!(table, column, opts)
+      reference = reference!(table, attributes, column, type)
+
+      if reference != nil and validate?(type) and column in attributes_of!(table),
+        do: check_records!(table, reference)
+
+      # from: references(…) is what a rollback restores: the foreign key it
+      # added goes.
+      drop? = reference == nil and match?(%Reference{}, opts[:from])
+
+      {fn -> modify_column(table, column, default, reference, drop?) end, attributes,
+       altered_passed_over(table, column, opts, type)}
+    end
+
+    defp alter!(table, _attributes, _primary_key, subcommand) do
+      raise ArgumentError,
+            "#{inspect(subcommand)}, in the alteration of table #{table}, " <>
+              "is not supported by Ecto.Adapters.Mnesia"
+    end
+
+    # validate: of a reference is honoured here: the table holds records.
+    defp altered_passed_over(table, column, opts, type) do
+      table
+      |> column_passed_over(column, opts, type)
+      |> Enum.reject(&match?({_subject, :validate}, &1))
+    end
+
+    defp remove_if_exists!(table, attributes, primary_key, column) do
+      if column in attributes,
+        do: alter!(table, attributes, primary_key, {:remove, column}),
+        else: {fn -> :ok end, attributes, []}
+    end
+
+    defp existing!(table, attributes, column) do
+      unless column in attributes do
+        raise ArgumentError,
+              "column #{table}.#{column} does not exist: #{inspect(attributes)}"
+      end
+    end
+
+    # A new table and a copy of the records is the way, and it is the user's
+    # to write (docs/schema-changes.md §3).
+    defp key_never_changes!(table, column) do
+      raise ArgumentError,
+            "column #{table}.#{column}: the primary key of a table never changes on Mnesia. " <>
+              "Create a new table, and copy the records"
+    end
+
+    # A literal is kept in the table property, and written into the records
+    # an alter adds the column to; SQL is not a value.
+    defp default!(table, column, opts) do
+      case Keyword.fetch(opts, :default) do
+        {:ok, {:fragment, expression}} ->
+          raise ArgumentError,
+                "column #{table}.#{column} has default: fragment(#{inspect(expression)}), " <>
+                  "an SQL expression: Mnesia keeps a value only"
+
+        default ->
+          default
+      end
+    end
+
+    defp reference!(table, attributes, column, %Reference{} = reference),
+      do: foreign_key!(table, attributes, column, reference)
+
+    defp reference!(_table, _attributes, _column, _type), do: nil
+
+    defp validate?(%Reference{} = reference), do: Map.get(reference, :validate, true) != false
+
+    # Every value of the column names a record of the referenced table, nil
+    # excepted, as on insert.
+    defp check_records!(table, %Constraints.Reference{column: column} = reference) do
+      position = position(attributes_of!(table), column)
+
+      {:atomic, values} =
+        :mnesia.transaction(fn ->
+          :mnesia.foldl(&[elem(&1, position) | &2], [], table)
+        end)
+
+      check_values!(reference, values)
+    end
+
+    defp check_values!(%Constraints.Reference{} = reference, values) do
+      {:atomic, orphans} =
+        :mnesia.transaction(fn ->
+          for value <- Enum.uniq(values),
+              Constraints.Proto.check(reference, [{reference.column, value}]) != :ok,
+              do: value
+        end)
+
+      if orphans != [] do
+        raise ArgumentError,
+              "column #{reference.table}.#{reference.column} cannot reference " <>
+                "#{reference.to_table}.#{reference.to_column}: no record of " <>
+                "#{reference.to_table} has #{inspect(Enum.take(orphans, 5), charlists: :as_lists)}. " <>
+                "Give the reference validate: false to keep them"
+      end
+    end
+
+    defp add_column(table, column, default, reference) do
+      attributes = attributes_of!(table)
+      metadata = metadata!(table, attributes)
+
+      value =
+        case default do
+          {:ok, value} -> value
+          :error -> nil
+        end
+
+      transform!(table, &:erlang.append_element(&1, value), attributes ++ [column])
+
+      defaults =
+        case default do
+          {:ok, value} -> Map.put(metadata.defaults, column, value)
+          :error -> metadata.defaults
+        end
+
+      write_metadata!(table, %{metadata | defaults: defaults})
+      if reference, do: register!(reference)
+      :ok
+    end
+
+    # As SQL does, the indexes that use the column go with it, and so do its
+    # foreign keys.
+    defp remove_column(table, column) do
+      attributes = attributes_of!(table)
+      metadata = metadata!(table, attributes)
+      position = position(attributes, column)
+
+      {dropped, kept} =
+        metadata.indexes
+        |> Enum.split_with(fn {_name, index} -> column in index.columns end)
+        |> then(fn {dropped, kept} -> {dropped, Map.new(kept)} end)
+
+      kept_columns = kept |> Map.values() |> Enum.flat_map(& &1.columns)
+      unindexed = (Enum.flat_map(dropped, &elem(&1, 1).columns) -- [column]) -- kept_columns
+      indexed = indexed_attributes(table, attributes)
+
+      # Mnesia keeps its indexes by position across a transform: one after
+      # the column would index the attribute that takes its place.
+      moved = Enum.filter(indexed, &(position(attributes, &1) > position))
+
+      for attribute <- Enum.uniq([column | moved] ++ unindexed),
+          attribute in indexed,
+          do: del_index!(table, attribute)
+
+      transform!(table, &Tuple.delete_at(&1, position), List.delete(attributes, column))
+      for attribute <- moved -- unindexed, do: add_index!(table, attribute)
+
+      write_metadata!(table, %{
+        metadata
+        | indexes: kept,
+          defaults: Map.delete(metadata.defaults, column)
+      })
+
+      unregister!(&(&1.table == table and &1.column == column))
+    end
+
+    defp modify_column(table, column, default, reference, drop?) do
+      with {:ok, value} <- default do
+        metadata = metadata!(table, attributes_of!(table))
+        write_metadata!(table, %{metadata | defaults: Map.put(metadata.defaults, column, value)})
+      end
+
+      if reference != nil or drop?, do: unregister!(&(&1.table == table and &1.column == column))
+      if reference, do: register!(reference)
+      :ok
+    end
+
+    # :ignore rewrites no record: the attribute is renamed in place, and
+    # Mnesia's indexes stay on their positions. A column of the key may be
+    # renamed: the key is the same.
+    defp rename_column(table, from, to) do
+      attributes = attributes_of!(table)
+      metadata = metadata!(table, attributes)
+      rename = fn column -> if column == from, do: to, else: column end
+
+      transform!(table, :ignore, Enum.map(attributes, rename))
+
+      indexes =
+        Map.new(metadata.indexes, fn {name, index} ->
+          {name, %{index | columns: Enum.map(index.columns, rename)}}
+        end)
+
+      write_metadata!(table, %{
+        metadata
+        | primary_key: Enum.map(metadata.primary_key, rename),
+          indexes: indexes,
+          defaults: Map.new(metadata.defaults, fn {column, value} -> {rename.(column), value} end)
+      })
+
+      update_references!(fn reference ->
+        %{
+          reference
+          | column:
+              if(reference.table == table, do: rename.(reference.column), else: reference.column),
+            to_column:
+              if(reference.to_table == table,
+                do: rename.(reference.to_column),
+                else: reference.to_column
+              )
+        }
+      end)
+    end
+
+    # One schema transaction, in which Mnesia rewrites every record and
+    # rebuilds its indexes; the table property is kept.
+    defp transform!(table, fun, attributes) do
+      case :mnesia.transform_table(table, fun, attributes) do
+        {:atomic, :ok} -> :ok
+        {:aborted, reason} -> raise Error, reason: reason
+      end
+    end
+
+    defp indexed_attributes(table, attributes),
+      do:
+        for(position <- :mnesia.table_info(table, :index), do: Enum.at(attributes, position - 2))
+
+    ###
+    ### Foreign keys of every table
+    ###
+
+    # The rows of mnesia_constraints are keyed by the table a foreign key is
+    # from: those *to* a table are found by reading them all, a few at most.
+    defp references(keep?) do
+      for {@constraints, _table, reference} <- reference_rows(keep?), do: reference
+    end
+
+    defp reference_rows(keep?) do
+      {:atomic, rows} =
+        :mnesia.transaction(fn ->
+          :mnesia.foldl(
+            fn
+              {@constraints, _table, %Constraints.Reference{} = reference} = row, rows ->
+                if keep?.(reference), do: [row | rows], else: rows
+
+              _row, rows ->
+                rows
+            end,
+            [],
+            @constraints
+          )
+        end)
+
+      rows
+    end
+
+    defp unregister!(keep?) do
+      rows = reference_rows(keep?)
+      {:atomic, :ok} = :mnesia.transaction(fn -> Enum.each(rows, &:mnesia.delete_object/1) end)
+      :ok
+    end
+
+    defp update_references!(update) do
+      rows = reference_rows(&(update.(&1) != &1))
+
+      {:atomic, :ok} =
+        :mnesia.transaction(fn ->
+          Enum.each(rows, fn {@constraints, _table, reference} = row ->
+            :ok = :mnesia.delete_object(row)
+            updated = update.(reference)
+            :ok = :mnesia.write({@constraints, updated.table, updated})
+          end)
+        end)
+
+      :ok
+    end
 
     ###
     ### Indexes

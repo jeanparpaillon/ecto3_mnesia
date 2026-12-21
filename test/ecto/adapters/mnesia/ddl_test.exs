@@ -478,8 +478,6 @@ defmodule Ecto.Adapters.Mnesia.DDLTest do
   describe "what 1.0 will do, and SQL, raise" do
     test "naming the command" do
       for {body, message} <- [
-            {quote(do: alter(table(:ddl_posts), do: add(:other, :string))),
-             ~r/:alter.*issues\/12/},
             {quote(do: create(constraint(:ddl_posts, :positive, check: "id > 0"))),
              ~r/Constraint.*issues\/12/},
             {quote(do: drop(table(:ddl_posts), mode: :cascade)), ~r/:cascade.*issues\/12/},

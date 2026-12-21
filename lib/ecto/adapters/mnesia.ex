@@ -75,6 +75,8 @@ defmodule Ecto.Adapters.Mnesia do
     * `Repo.delete_all/2` of a query with a `select` deletes by the first
       value selected, which must be the primary key.
     * Migrations do not run in a transaction: each command runs on its own.
+    * `alter` rewrites every record of its table for each `add` and `remove`;
+      the primary key never changes, and a table cannot be renamed.
     * Writes to a table with a unique index are serialised: the adapter checks
       the index, and its check locks the whole table.
     * There is no sandbox for tests: `Ecto.Adapters.SQL.Sandbox` is SQL's.

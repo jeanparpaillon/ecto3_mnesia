@@ -113,7 +113,7 @@ the repository, as follows:
   is what Mnesia's schema is shared by. It returns what the function returns.
 - **What Mnesia can never do is passed over; what 1.0 will do raises until
   then.** Passed over (§5.3): SQL-only options. Raised, `ArgumentError` naming
-  the command and #12: `alter`, `create constraint`,
+  the command and #12: `create constraint`,
   `:cascade`. Always raised: a raw string to `execute/1`, which cannot be
   run and must not be skipped, since the migration's later steps may depend
   on it.
@@ -194,7 +194,10 @@ runs it: what it passes over is known before anything is done, so that
 | `{:rename, index, name}` | the name changed in the property |
 | `{:drop, index, :restrict}`, `{:drop_if_exists, …}` | the name removed from the property; `del_table_index/2` for each column no other Ecto index of the table still uses |
 | `{:add, column, %Reference{}, opts}` in a `create` | a column, and a foreign key registered after the table is created; the referenced table and column are checked before |
-| `{:alter, …}`, `{:create, %Constraint{}}`, `:cascade` | `ArgumentError`, until #12 |
+| `{:alter, table, subcommands}` | checked whole, then each subcommand: `transform_table/3` for `add` and `remove`, the property and the foreign keys for `modify` (docs/schema-changes.md §4.4) |
+| `{:rename, table, from, to}` | `transform_table(table, :ignore, attributes)`; the property and the foreign keys follow the name |
+| `{:rename, table, table}` | `ArgumentError`: Mnesia has no rename |
+| `{:create, %Constraint{}}`, `:cascade` | `ArgumentError`, until #12 |
 | a unique index with `where:` | `ArgumentError`: a partial index is SQL |
 | a raw string | `ArgumentError` |
 
@@ -209,11 +212,13 @@ column or index, and the option:
 
 - **table:** `prefix`, `comment`, `engine`, `modifiers`, `options` when a
   string;
-- **column:** `default`, `null`, `size`, `precision`, `scale`, `comment`,
+- **column:** `null`, `size`, `precision`, `scale`, `comment`,
   `after`, `collation`, `generated`, `start_value`, `increment`, `fields`,
   and the column's type, which Mnesia does not keep: the type is never
   warned about, it is documented. `timestamps()` gives its columns
-  `null: false`, so it is passed over twice under `:warn`;
+  `null: false`, so it is passed over twice under `:warn`. A literal
+  `default` is kept in the table property (`defaults`), and a `fragment`
+  raises;
 - **index:** `concurrently`, `using`, `include`, `only`,
   `where` of an index that is not unique (the column is indexed whole), `comment`, `options`, `prefix`, and
   the direction of a column (`{:desc, :title}`); a column given as an SQL

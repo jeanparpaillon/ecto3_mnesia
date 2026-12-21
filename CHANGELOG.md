@@ -114,6 +114,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `on_conflict: :nothing` skips left out
 * Fix: `insert_all` without `:returning` returns `{count, nil}`, where it
   returned a struct of `nil` fields per record
+* `alter table` on a table holding records: `add` writes its `:default`, or
+  `nil`, into every record, `remove` drops its column with the indexes and
+  the foreign keys of it, and `modify` registers or replaces a foreign key,
+  or records a default, rewriting no record. `rename` of a column renames
+  it in the table property and the foreign keys. Each `add` and `remove`
+  rewrites every record (`:mnesia.transform_table/3`), in a schema
+  transaction of its own; the whole `alter` is checked before its first
+  subcommand. A `references` in `add` or `modify` checks the records unless
+  `validate: false`. The primary key never changes: `add … primary_key:
+  true`, the `remove` of a key column and a `modify` of `primary_key`
+  raise, and so do the rename of a table, the `remove` of a column another
+  table references, and a `fragment` default
+* A literal `:default` of a column is kept in the table property, where it
+  was passed over as `:unsupported_ddl` says
 * Fix: starting a repository no longer restarts Mnesia when its directory is
   configured as a relative path
 * Fix: `Repo.update_all/3` with a parameter in its `where` updates the rows

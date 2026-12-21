@@ -9,8 +9,8 @@ each command does on Mnesia, what it passes over, and what it refuses.
 Mnesia is not SQL. A table is a set of records, keyed by their first
 attribute. It keeps no column type, no default, and no `NULL` constraint,
 and its indexes are one per attribute, with no name. The adapter keeps what
-Mnesia does not, such as the primary key, the indexes by name and the
-foreign keys, in a property of each table and in its own table
+Mnesia does not, such as the primary key, the indexes by name, the defaults
+and the foreign keys, in a property of each table and in its own table
 `mnesia_constraints`.
 
 ## Running migrations
@@ -113,12 +113,44 @@ primary key, as it is by default; a reference to another column reads the
 whole table. Index a foreign key that you filter on, as the example indexes
 `post_id`: a query on it without an index reads its whole table.
 
+## Altering a table
+
+`alter table` changes the columns of a table that holds records, with
+`add`, `add_if_not_exists`, `modify`, `remove` and `remove_if_exists`, and
+`rename table(:posts), :title, to: :headline` renames one.
+
+- **`add` and `remove` rewrite every record of the table**, with
+  `:mnesia.transform_table/3`: `add` writes the column's `:default`, or
+  `nil`, into each record, and `remove` takes the column out of each. A large
+  table takes as long as reading and writing all of it.
+- **`modify` and `rename` rewrite no record.** Mnesia stores any value, so a
+  change of type changes nothing; `modify` records a new `:default`, and a
+  `references` in it registers the foreign key of the column, or replaces
+  it. `rename` renames the attribute in place, and the indexes, the default
+  and the foreign keys of the column follow.
+- **`remove` drops the indexes that use the column**, as SQL does, and the
+  foreign keys from it. A foreign key of another table to the column makes
+  it raise: drop that one first.
+- **A `references` in `add` or `modify` checks the records** already in the
+  table, and raises on one that names no record, unless the reference has
+  `validate: false`.
+- **The whole `alter` is checked first.** Each subcommand runs on its own,
+  and one done cannot be undone, so a column that does not exist, or any
+  other mistake, raises before the first one runs.
+- **The primary key never changes.** `add … primary_key: true`, the
+  `remove` of a key column, and a `modify` that changes `:primary_key`
+  raise. A key column may be renamed. To change the key, create a new table
+  and copy the records in a migration.
+- **A table cannot be renamed**: Mnesia has no rename, and a copy is neither
+  atomic nor cheap. `rename table(…), to: table(…)` raises.
+- **`:default`** is a value, kept for the column: `fragment/1` is SQL, and
+  raises.
+
 ## Not supported yet
 
 These raise an `ArgumentError` until feature
 [#12](https://github.com/jeanparpaillon/ecto3_mnesia/issues/12) is done:
 
-- `alter table`, with any of its subcommands;
 - `create constraint` and `drop constraint`;
 - `drop … mode: :cascade`, of a table or of an index.
 
@@ -146,9 +178,9 @@ over:
 | Of | Options |
 |---|---|
 | a table | `:prefix`, `:comment`, `:engine`, `:modifiers`, and `:options` given as a string |
-| a column | `:default`, `:null`, `:size`, `:precision`, `:scale`, `:comment`, `:after`, `:collation`, `:generated`, `:start_value`, `:increment`, `:fields` |
+| a column | `:null`, `:size`, `:precision`, `:scale`, `:comment`, `:after`, `:collation`, `:generated`, `:start_value`, `:increment`, `:fields` |
 | an index | `:concurrently`, `:using`, `:include`, `:only`, `:comment`, `:options`, `:prefix`, `:where` of an index that is not unique (the column is indexed whole), and the direction of a column, `{:desc, :title}` |
-| a reference | `:validate`, `:match`, `:with`, `:prefix` |
+| a reference | `:match`, `:with`, `:prefix`, and `:validate` in `create table`, whose table holds no record yet |
 
 `timestamps()` gives its columns `null: false`, so `:warn` logs it once for
 each of them. A column of an index given as an SQL expression, a string,
