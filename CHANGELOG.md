@@ -139,6 +139,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * The Elixir of the README and of the guides is quoted from `examples/blog`,
   and their links to this repository on GitHub name files that exist: a test
   checks both
+* Fix: the debug log of a read names its tables, `sources=posts,comments`,
+  where it printed the whole internal struct of each source
 
 ### 0.3.0
 

@@ -8,6 +8,7 @@ defmodule Ecto.Adapters.Mnesia.JoinTest do
   use Ecto.Adapters.Mnesia.RepoCase, async: false
 
   import Ecto.Query, only: [from: 2]
+  import ExUnit.CaptureLog, only: [capture_log: 1]
 
   alias Ecto.Adapters.Mnesia
 
@@ -177,6 +178,26 @@ defmodule Ecto.Adapters.Mnesia.JoinTest do
             select: {p, c}
           )
         )
+    end
+  end
+
+  describe "the log" do
+    # The suite runs at :info (test_helper.exs), and capture_log/2 captures
+    # nothing below Logger.level/0, whatever its :level or the process's.
+    # This module is async: false, so no other test runs meanwhile.
+    setup do
+      level = Logger.level()
+      Logger.configure(level: :debug)
+      on_exit(fn -> Logger.configure(level: level) end)
+    end
+
+    test "names the tables a query reads, and nothing else of them" do
+      query = from(p in Parent, join: c in Child, on: c.parent_id == p.id, where: p.id == ^7)
+
+      log = capture_log(fn -> Repo.all(query) end)
+
+      assert log =~ "QUERY OK sources=join_parents,join_children type=all"
+      refute log =~ "%Ecto.Adapters.Mnesia.Source{"
     end
   end
 

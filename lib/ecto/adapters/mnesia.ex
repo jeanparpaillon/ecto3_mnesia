@@ -481,7 +481,7 @@ defmodule Ecto.Adapters.Mnesia do
            |> Enum.map(&Tuple.to_list(&1))
          end) do
       {time, {:atomic, result}} ->
-        Logger.debug("QUERY OK sources=#{inspect(sources)} type=all db=#{time}µs")
+        Logger.debug("QUERY OK sources=#{tables(sources)} type=all db=#{time}µs")
 
         {:ok, {length(result), result}}
 
@@ -511,9 +511,7 @@ defmodule Ecto.Adapters.Mnesia do
            end)
          end) do
       {time, {:atomic, result}} ->
-        Logger.debug(
-          "QUERY OK sources=#{sources |> Enum.map_join(",", & &1.table)} type=update_all db=#{time}µs"
-        )
+        Logger.debug("QUERY OK sources=#{tables(sources)} type=update_all db=#{time}µs")
 
         {:ok, {length(result), result}}
 
@@ -544,9 +542,7 @@ defmodule Ecto.Adapters.Mnesia do
            end)
          end) do
       {time, {:atomic, records}} ->
-        Logger.debug(
-          "QUERY OK sources=#{sources |> Enum.map_join(",", & &1.table)} type=delete_all db=#{time}µs"
-        )
+        Logger.debug("QUERY OK sources=#{tables(sources)} type=delete_all db=#{time}µs")
 
         result =
           case original.select do
@@ -679,6 +675,10 @@ defmodule Ecto.Adapters.Mnesia do
   end
 
   defp tc_tx(fun), do: :timer.tc(:mnesia, :transaction, [fun])
+
+  # The tables of a query, for its log: a whole %Source{} is hundreds of
+  # characters, which made the log of a read mostly noise.
+  defp tables(sources), do: Enum.map_join(sources, ",", & &1.table)
 
   # Raises what made :mnesia.transaction/1 abort. Its callers first match the
   # aborts they answer themselves: {:invalid, constraints}, and a rollback.
