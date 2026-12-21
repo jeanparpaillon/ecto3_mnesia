@@ -363,11 +363,10 @@ toolchain, `mix compile --warnings-as-errors` with and without ecto_sql,
 `mix dialyzer`, the example, and CI with its lowest job. Each task adds its
 lines to `CHANGELOG.md`.
 
-**Workstream 3** (Query speed) is open beside this one. Task 3.3 rewrites
-how `update/6`, `delete/5`, `update_all` and `delete_all` read their
-records, and 4.3 and 4.5 add a call per record they write or delete. The
-change is small on either side: whichever lands second rebases on the
-other.
+**Workstream 3** (Query speed) is done. Task 3.3 rewrote how `update/6`,
+`delete/5`, `update_all` and `delete_all` read their records
+(`Query.MatchSpec.read_filtered/2`, [performance.md](performance.md) §5.2),
+and 4.3 and 4.5 add a call per record they write or delete, on top of it.
 
 ## 7. Open questions
 

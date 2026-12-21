@@ -16,7 +16,7 @@ Mnesia is Distributed Database Management System shipped with Erlang runtime. Be
 - [ ] Fragments
 - [x] Limit/Offset queries
 - [x] Sort by one field
-- [ ] Sort by multiple fields
+- [x] Sort by multiple fields
 - [x] One level joins
 - [ ] Deeper joins
 
@@ -40,6 +40,47 @@ Mnesia is Distributed Database Management System shipped with Erlang runtime. Be
 4. Transactions
 - [x] Create transactions
 - [x] Rollback transactions
+
+## Query speed
+
+What a query costs through Ecto, as a factor of the same read or write
+written by hand with Mnesia: inside a transaction, the records turned into
+structs; for the join, a QLC query written by hand. Measured with
+`mix benchmark` on 2026-12-21, at commit [`e07ce8d`](https://github.com/jeanparpaillon/ecto3_mnesia/tree/e07ce8dc8b241ec390a242880c5f56fa701bb18d): Ecto 3.15.0, Elixir 1.20.2,
+Erlang/OTP 29.0.3, a `disc_copies` `ordered_set` table of 1000 rows with two
+indexed fields, 100 queries a sample.
+
+| Query | by hand | through Ecto | factor |
+|---|---:|---:|---:|
+| `Repo.get/2`, by key | 9.7 µs | 14.6 µs | ×1.5 |
+| `Repo.get_by/2` on an indexed integer | 10.5 µs | 16.8 µs | ×1.6 |
+| `Repo.get_by/2` on an indexed string | 10.3 µs | 16.3 µs | ×1.6 |
+| `Repo.get_by/2` on an integer without index (a scan) | 25.4 µs | 37.8 µs | ×1.5 |
+| `Repo.get_by/2` on a string without index (a scan) | 30.9 µs | 41.3 µs | ×1.3 |
+| `in ^list` of 10 values on an indexed field (a preload) | 33.8 µs | 72.6 µs | ×2.1 |
+| `order_by` and `limit: 10` on a field without index | 106.5 µs | 107.8 µs | ×1.0 |
+| a join, by key on one side and by an indexed field on the other | 18.0 µs | 29.2 µs | ×1.6 |
+| `Repo.update/2` | 17.7 µs | 35.6 µs | ×2.0 |
+| `Repo.delete/2` | 17.8 µs | 23.8 µs | ×1.3 |
+| `Repo.update_all/3` of one row, through an index | 23.6 µs | 34.1 µs | ×1.4 |
+| `Repo.delete_all/2` of one row, through an index | 26.8 µs | 31.7 µs | ×1.2 |
+
+A query reads by key, or through an index, when its `where` holds `==` or
+`in` on the key or on an indexed field; anything else reads the whole table
+with a match specification. Ecto adds about 5 µs to a query, and about 2 µs
+to each row it loads, whatever the adapter: most of the factor of a fast
+read. The factor of a query moves by up to ±0.4 from one run to another.
+
+To measure on your machine, in a clone of this repository:
+
+```sh
+mix deps.get
+mix benchmark                 # every kind of query
+mix benchmark get.id join     # some of them
+```
+
+[`docs/performance.md`](docs/performance.md) says how each query is run,
+and why.
 
 ## Installation
 
@@ -172,7 +213,9 @@ end
 - Ecto 3.6 has introduced the possibility to send `placeholders` when using
   `Repo.insert_all` (see https://github.com/elixir-ecto/ecto_sql/pull/290).
   `placeholders` are not supported yet.
-- This adapter is based mostly on erlang QLC, the bring quite a lot of overhead to queries and have performance issues.
+- Aggregates (`Repo.aggregate/3`, `count/1` in a `select`) are not supported,
+  and raise `Ecto.QueryError`.
+- A `left_join` returns the rows of an inner join.
 
 ## Migrate to 0.3
 
