@@ -11,13 +11,6 @@ defmodule Ecto.Adapters.Mnesia do
   @behaviour Ecto.Adapter.Storage
   @behaviour Ecto.Adapter.Transaction
 
-  case Application.load(:ecto) do
-    :ok -> :ok
-    {:error, {:already_loaded, _}} -> :ok
-  end
-
-  @ecto_vsn :ecto |> Application.spec(:vsn) |> to_string()
-
   import Ecto.Query
 
   alias Ecto.Adapters.Mnesia
@@ -182,19 +175,12 @@ defmodule Ecto.Adapters.Mnesia do
     end
   end
 
-  if Version.compare(@ecto_vsn, "3.6.0") in [:eq, :gt] do
-    @impl Ecto.Adapter.Schema
-    def insert_all(adapter_meta, schema, header, records, on_conflict, returning, [], opts),
-      do: do_insert_all(adapter_meta, schema, header, records, on_conflict, returning, opts)
+  @impl Ecto.Adapter.Schema
+  def insert_all(adapter_meta, schema, header, records, on_conflict, returning, [], opts),
+    do: do_insert_all(adapter_meta, schema, header, records, on_conflict, returning, opts)
 
-    @impl Ecto.Adapter.Schema
-    def insert_all(_, _, _, _, _, _, _placeholders, _),
-      do: raise(ArgumentError, ":placeholders is not supported by mnesia")
-  else
-    @impl Ecto.Adapter.Schema
-    def insert_all(adapter_meta, schema, header, records, on_conflict, returning, opts),
-      do: do_insert_all(adapter_meta, schema, header, records, on_conflict, returning, opts)
-  end
+  def insert_all(_, _, _, _, _, _, _placeholders, _),
+    do: raise(ArgumentError, ":placeholders is not supported by mnesia")
 
   @impl Ecto.Adapter.Schema
   def update(_adapter_meta, schema_meta, params, filters, returning, _opts) do
@@ -247,39 +233,25 @@ defmodule Ecto.Adapters.Mnesia do
   end
 
   @impl Ecto.Adapter.Schema
-  def delete(_adapter_meta, schema_meta, filters, _opts) do
+  def delete(_adapter_meta, schema_meta, filters, returning, _opts) do
     source = Connection.source(schema_meta)
     {_cache, prepared} = Mnesia.Query.Qlc.query(:all, [], [source])
     query = prepared.(filters)
 
-    select_fun = fn ->
-      try do
-        Mnesia.Query.Qlc.answers(nil, nil).(query.([]), [])
-        |> Enum.map(&Tuple.to_list(&1))
-      rescue
-        _ ->
-          {:atomic, []}
-      end
-    end
-
-    with {select_time, {:atomic, [[id | _t]]}} <-
-           tc_tx(select_fun),
-         {delete_time, {:atomic, :ok}} <-
-           tc_tx(fn ->
-             :mnesia.delete(source.table, id, :write)
-           end) do
-      Logger.debug(
-        "QUERY OK source=#{inspect(source.table)} type=delete db=#{select_time + delete_time}µs"
-      )
-
-      {:ok, []}
-    else
-      {time, {:atomic, []}} ->
+    # The record is read and deleted in one transaction, so that nothing
+    # writes between the two, and `returning` is answered from what was read.
+    case tc_tx(fn -> delete_one(query, source) end) do
+      {time, {:atomic, nil}} ->
         Logger.debug(
           "QUERY ERROR source=#{inspect(source.table)} type=delete db=#{time}µs \"No results\""
         )
 
         {:error, :stale}
+
+      {time, {:atomic, record}} ->
+        Logger.debug("QUERY OK source=#{inspect(source.table)} type=delete db=#{time}µs")
+
+        {:ok, Record.select(record, returning, source)}
 
       {time, {:aborted, constraints}} ->
         Logger.debug(
@@ -514,6 +486,27 @@ defmodule Ecto.Adapters.Mnesia do
     else
       {:constraints, constraints} -> :mnesia.abort({:invalid, constraints})
     end
+  end
+
+  # The answer of a query on all the attributes, in their order: its first
+  # element is the Mnesia key (`__key__` when the primary key is composite).
+  defp delete_one(query, source) do
+    query.([])
+    |> Mnesia.Query.Qlc.answers(nil, nil).([])
+    |> Enum.to_list()
+    |> case do
+      [] ->
+        nil
+
+      [answer] ->
+        [key | _] = values = Tuple.to_list(answer)
+        :ok = :mnesia.delete(source.table, key, :write)
+        List.to_tuple([source.record_name | values])
+    end
+  rescue
+    # Kept as it was: a failure reads as "no row matched" until task 1.3
+    # makes it raise.
+    _ -> nil
   end
 
   defp do_update(orig, updates, source) do

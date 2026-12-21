@@ -402,6 +402,34 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       :mnesia.clear_table(@table_name)
     end
 
+    test "#all from one table with an empty in list (binding), records" do
+      {:atomic, _result} =
+        :mnesia.transaction(fn ->
+          Enum.map(1..3, fn id ->
+            :mnesia.write(@table_name, {TestSchema, id, "field #{id}"}, :write)
+          end)
+        end)
+
+      # The list is bound after another parameter, and nothing in it may be
+      # taken from that parameter: the record matched by `id` alone comes back.
+      id = 2
+
+      assert [%TestSchema{id: 2}] =
+               Repo.all(from(s in TestSchema, where: s.id == ^id or s.id in ^[]))
+
+      assert [1, 2, 3] =
+               from(s in TestSchema, where: s.id not in ^[], select: s.id)
+               |> Repo.all()
+               |> Enum.sort()
+
+      assert [2, 3] =
+               from(s in TestSchema, where: s.id in ^[2, 3], select: s.id)
+               |> Repo.all()
+               |> Enum.sort()
+
+      :mnesia.clear_table(@table_name)
+    end
+
     test "#all from one table with negation where query, records" do
       records = [
         %TestSchema{id: 1, field: nil},

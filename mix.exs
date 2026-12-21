@@ -6,7 +6,7 @@ defmodule EctoMnesia.MixProject do
       name: "Ecto3 Mnesia",
       app: :ecto3_mnesia,
       version: "0.2.2",
-      elixir: "~> 1.9",
+      elixir: "~> 1.15",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
       dialyzer: dialyzer(),
@@ -38,7 +38,7 @@ defmodule EctoMnesia.MixProject do
 
   defp deps do
     [
-      {:ecto, ">= 3.0.0 and < 3.11.0"},
+      {:ecto, "~> 3.11"},
       {:credo, ">= 0.0.0"},
       {:ex_doc, "~> 0.21", only: [:dev], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev], runtime: false},

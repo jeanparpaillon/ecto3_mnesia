@@ -4,8 +4,6 @@ defmodule Ecto.Adapters.Mnesia.Constraint.ForeignKey do
   """
   alias Ecto.Adapters.Mnesia.Source
 
-  require Logger
-
   defstruct name: nil, from: nil, to: nil, fields: [], errors: []
 
   @type t :: %__MODULE__{

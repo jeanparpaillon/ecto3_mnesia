@@ -1,11 +1,7 @@
 defmodule Ecto.Adapters.Mnesia.Query.Qlc do
-  alias Ecto.Query.QueryExpr
-
   @moduledoc """
   Builds qlc query out of Ecto.Query
   """
-  require Ecto.Adapters.Mnesia.Query
-
   alias Ecto.Adapters.Mnesia.Query
   alias Ecto.Adapters.Mnesia.Query.Qlc.Context
   alias Ecto.Adapters.Mnesia.Source
@@ -43,8 +39,10 @@ defmodule Ecto.Adapters.Mnesia.Query.Qlc do
     context = Context.new(sources)
 
     fn query ->
+      # An order_by is a %QueryExpr{} up to Ecto 3.11 and an
+      # %Ecto.Query.ByExpr{} from 3.12; both hold the clauses in `expr`.
       Enum.reduce(order_bys, query, fn
-        %QueryExpr{expr: expr}, query1 ->
+        %{expr: expr}, query1 ->
           Enum.reduce(expr, query1, fn {order, field_expr}, query2 ->
             field = field(field_expr, context)
             field_index = Enum.find_index(fields(select, context), fn e -> e == field end)
@@ -266,10 +264,14 @@ defmodule Ecto.Adapters.Mnesia.Query.Qlc do
        ) do
     erl_var = Context.source_var(context, source_index, field)
 
+    # The list is built from its last parameter down to its first, so the
+    # step is explicit: with no step, an empty list (length 0) would count up
+    # and bind the parameters at index - 1 and index.
     {binding_vars, context} =
-      Enum.reduce((index + (length - 1))..index, {{nil, 1}, context}, fn i, {acc, context} ->
-        {var, context} = Context.binding_var(context, i)
-        {{:cons, 1, {:var, 1, var}, acc}, context}
+      Enum.reduce(Range.new(index + length - 1, index, -1), {{nil, 1}, context}, fn
+        i, {acc, context} ->
+          {var, context} = Context.binding_var(context, i)
+          {{:cons, 1, {:var, 1, var}, acc}, context}
       end)
 
     {{:call, 1, {:remote, 1, {:atom, 1, :lists}, {:atom, 1, :member}},

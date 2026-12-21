@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [tbd]
 
 * Add compatibility with Ecto 3.10.x
+* Requires Ecto 3.11 to 3.15 and Elixir 1.15 or later
+* `Repo.delete/2` honours `:returning`, answered from the record deleted
+* Fix: a record with a `nil` date or time field can be read on Ecto 3.11+
+* Fix: `order_by`, and the preload of a `has_many`, return rows on Ecto 3.12+
+* Fix: `x in ^[]` matches nothing, and binds no other parameter of the query
 
 ### 0.3.0
 

@@ -1,8 +1,6 @@
 defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
   use Ecto.Adapters.Mnesia.RepoCase, async: false
 
-  require Ecto.Query
-
   alias Ecto.Adapters.Mnesia
 
   @table_name __MODULE__.Table
@@ -333,136 +331,121 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
 
   describe "Ecto.Adapters.Schema#insert_all" do
     test "Repo#insert_all valid records" do
-      case Repo.insert_all(
-             TestSchema,
-             [%{field: "field 1"}, %{field: "field 2"}],
-             returning: [:id]
-           ) do
-        {count, _records} ->
-          assert count == 2
+      {count, _records} =
+        Repo.insert_all(
+          TestSchema,
+          [%{field: "field 1"}, %{field: "field 2"}],
+          returning: [:id]
+        )
 
-          {:atomic, results} =
-            :mnesia.transaction(fn ->
-              :mnesia.foldl(fn record, acc -> [record | acc] end, [], @table_name)
-            end)
+      assert count == 2
 
-          assert Enum.all?(results, fn
-                   {TestSchema, _, "field 1", _, _} -> true
-                   {TestSchema, _, "field 2", _, _} -> true
-                   _ -> false
-                 end)
+      {:atomic, results} =
+        :mnesia.transaction(fn ->
+          :mnesia.foldl(fn record, acc -> [record | acc] end, [], @table_name)
+        end)
 
-        _ ->
-          assert false
-      end
+      assert Enum.all?(results, fn
+               {TestSchema, _, "field 1", _, _} -> true
+               {TestSchema, _, "field 2", _, _} -> true
+               _ -> false
+             end)
 
       :mnesia.clear_table(@table_name)
     end
 
     test "Repo#insert_all valid records - alt record name" do
-      case Repo.insert_all(
-             TestSchemaAltRecord,
-             [%{field: "field 1"}, %{field: "field 2"}],
-             returning: [:id]
-           ) do
-        {count, _records} ->
-          assert count == 2
+      {count, _records} =
+        Repo.insert_all(
+          TestSchemaAltRecord,
+          [%{field: "field 1"}, %{field: "field 2"}],
+          returning: [:id]
+        )
 
-          {:atomic, results} =
-            :mnesia.transaction(fn ->
-              :mnesia.foldl(fn record, acc -> [record | acc] end, [], @alt_record_table_name)
-            end)
+      assert count == 2
 
-          assert Enum.all?(results, fn
-                   {@alt_record_name, _, "field 1"} -> true
-                   {@alt_record_name, _, "field 2"} -> true
-                   _ -> false
-                 end)
+      {:atomic, results} =
+        :mnesia.transaction(fn ->
+          :mnesia.foldl(fn record, acc -> [record | acc] end, [], @alt_record_table_name)
+        end)
 
-        _ ->
-          assert false
-      end
+      assert Enum.all?(results, fn
+               {@alt_record_name, _, "field 1"} -> true
+               {@alt_record_name, _, "field 2"} -> true
+               _ -> false
+             end)
 
       :mnesia.clear_table(@alt_record_table_name)
     end
 
     test "Repo#insert_all valid records with returning opt" do
-      case Repo.insert_all(
-             TestSchema,
-             [%{field: "field 1"}, %{field: "field 2"}],
-             returning: [:id]
-           ) do
-        {count, records} ->
-          assert count == 2
+      {count, records} =
+        Repo.insert_all(
+          TestSchema,
+          [%{field: "field 1"}, %{field: "field 2"}],
+          returning: [:id]
+        )
 
-          {:atomic, results} =
-            :mnesia.transaction(fn ->
-              Enum.map(records, fn %{id: id} ->
-                :mnesia.read(@table_name, id)
-              end)
-            end)
+      assert count == 2
 
-          assert Enum.all?(results, fn
-                   [{TestSchema, _, "field 1", _, _}] -> true
-                   [{TestSchema, _, "field 2", _, _}] -> true
-                   _ -> false
-                 end)
+      {:atomic, results} =
+        :mnesia.transaction(fn ->
+          Enum.map(records, fn %{id: id} ->
+            :mnesia.read(@table_name, id)
+          end)
+        end)
 
-        _ ->
-          assert false
-      end
+      assert Enum.all?(results, fn
+               [{TestSchema, _, "field 1", _, _}] -> true
+               [{TestSchema, _, "field 2", _, _}] -> true
+               _ -> false
+             end)
 
       :mnesia.clear_table(@table_name)
     end
 
     test "Repo#insert_all valid records with binary ids returning opt" do
-      case Repo.insert_all(
-             BinaryIdTestSchema,
-             [%{field: "field 1"}, %{field: "field 2"}],
-             returning: [:id, :field]
-           ) do
-        {count, records} ->
-          assert count == 2
-          assert length(records) == 2
+      {count, records} =
+        Repo.insert_all(
+          BinaryIdTestSchema,
+          [%{field: "field 1"}, %{field: "field 2"}],
+          returning: [:id, :field]
+        )
 
-          {:atomic, results} =
-            :mnesia.transaction(fn ->
-              :mnesia.foldl(fn record, acc -> [record | acc] end, [], @binary_id_table_name)
-            end)
+      assert count == 2
+      assert length(records) == 2
 
-          assert length(results) == 2
+      {:atomic, results} =
+        :mnesia.transaction(fn ->
+          :mnesia.foldl(fn record, acc -> [record | acc] end, [], @binary_id_table_name)
+        end)
 
-        _ ->
-          assert false
-      end
+      assert length(results) == 2
 
       :mnesia.clear_table(@binary_id_table_name)
     end
 
     test "Repo#insert_all valid records without primary key returning opt" do
-      case Repo.insert_all(
-             WithoutPrimaryKeyTestSchema,
-             [%{field: "field 1"}, %{field: "field 2"}],
-             returning: [:field]
-           ) do
-        {count, records} ->
-          assert count == 2
-          assert length(records) == 2
+      {count, records} =
+        Repo.insert_all(
+          WithoutPrimaryKeyTestSchema,
+          [%{field: "field 1"}, %{field: "field 2"}],
+          returning: [:field]
+        )
 
-          {:atomic, results} =
-            :mnesia.transaction(fn ->
-              :mnesia.foldl(
-                fn record, acc -> [record | acc] end,
-                [],
-                @without_primary_key_table_name
-              )
-            end)
+      assert count == 2
+      assert length(records) == 2
 
-          assert length(results) == 2
+      {:atomic, results} =
+        :mnesia.transaction(fn ->
+          :mnesia.foldl(
+            fn record, acc -> [record | acc] end,
+            [],
+            @without_primary_key_table_name
+          )
+        end)
 
-        _ ->
-          assert false
-      end
+      assert length(results) == 2
 
       :mnesia.clear_table(@without_primary_key_table_name)
     end
@@ -590,6 +573,16 @@ defmodule Ecto.Adapters.Mnesia.SchemaIntegrationTest do
         _ ->
           assert false
       end
+
+      :mnesia.clear_table(@table_name)
+    end
+
+    test "Repo#delete with returning", %{record: record} do
+      # The struct given is out of date: what comes back is what was stored.
+      assert {:ok, %TestSchema{id: 1, field: "field"}} =
+               Repo.delete(%{record | field: "out of date"}, returning: [:field])
+
+      assert {:atomic, []} = :mnesia.transaction(fn -> :mnesia.read(@table_name, 1) end)
 
       :mnesia.clear_table(@table_name)
     end

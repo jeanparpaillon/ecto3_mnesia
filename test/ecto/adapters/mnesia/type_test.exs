@@ -73,4 +73,21 @@ defmodule Ecto.Adapters.Mnesia.TypeTest do
     ret = Ecto.Type.adapter_load(@adapter, :time_usec, ts)
     assert {:ok, ^t} = ret
   end
+
+  # Since Ecto 3.11 the adapter's loaders and dumpers are called with nil:
+  # a record with an empty timestamp could not be read before.
+  for type <- [
+        :utc_datetime,
+        :utc_datetime_usec,
+        :naive_datetime,
+        :naive_datetime_usec,
+        :date,
+        :time,
+        :time_usec
+      ] do
+    test "#{type}: nil" do
+      assert {:ok, nil} = Ecto.Type.adapter_dump(@adapter, unquote(type), nil)
+      assert {:ok, nil} = Ecto.Type.adapter_load(@adapter, unquote(type), nil)
+    end
+  end
 end
