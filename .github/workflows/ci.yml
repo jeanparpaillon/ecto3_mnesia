@@ -269,6 +269,46 @@ jobs:
       - name: Only the adapter's tables are left
         run: mix run scripts/rolled_back.exs
 
+  # An application on 0.3, from Hex, moves to 1.0 as guides/upgrading.md
+  # says (docs/releasing.md §3.3): examples/upgrade/before writes with 0.3.0,
+  # then examples/upgrade/after reads with the package, each step in VMs of
+  # its own, on the same directory of Mnesia. On the lowest toolchain of
+  # 1.0, which 0.3.0 builds on too, so that both steps run on one.
+  upgrade:
+    name: an application on 0.3 upgrades to 1.0
+    needs: package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+          path: ${{ runner.temp }}/ecto3_mnesia
+      - run: echo "ADAPTER_PATH=$RUNNER_TEMP/ecto3_mnesia" >> "$GITHUB_ENV"
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: '25'
+          elixir-version: '1.15'
+      - name: On 0.3.0, mix mnesia.migrate makes the tables, and records are written
+        working-directory: examples/upgrade/before
+        run: |
+          mix deps.get
+          mix deps | tee deps.txt
+          grep -E 'locked at 0\.3\.0 \(ecto3_mnesia\)' deps.txt
+          mix compile --warnings-as-errors
+          mix ecto.create
+          mix mnesia.migrate
+          mix run scripts/write.exs
+      - name: On the package, the migrations leave the tables, and the records are read
+        working-directory: examples/upgrade/after
+        run: |
+          mix deps.get
+          mix compile --warnings-as-errors
+          mix deps | tee deps.txt
+          grep -F '* ecto3_mnesia ' deps.txt | grep -F "($ADAPTER_PATH) (mix)"
+          mix ecto.migrate
+          mix run scripts/read.exs
+
   lint:
     runs-on: ubuntu-24.04
     steps:

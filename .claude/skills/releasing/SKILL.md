@@ -60,8 +60,9 @@ says. **The code wins over the plan** once a task is merged.
   (`cli/0` of `mix.exs`): `mix docs` and `mix hex.publish` build the
   documentation there. `:dev` also compiles `test/benchmark`, which
   `filter_modules` keeps off HexDocs and `files:` out of the package.
-- **`test/docs_test.exs` reads `examples/blog` only** (`@example`): a guide
-  that quotes `examples/upgrade` needs it read too (6.2).
+- **`test/docs_test.exs` reads `examples/blog` and
+  `examples/upgrade/{before,after}`**: a block of a page that is in neither
+  follows `<!-- not in the examples: <reason> -->`.
 - **The example's dependency line is not quoted by a guide**: a change of
   it changes no page, but a comment says why it reads an environment
   variable (6.1).

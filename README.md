@@ -20,7 +20,7 @@ Requires Ecto 3.11 or later, Elixir 1.15 or later and Erlang/OTP 25 or later.
 CI tests the lowest and the newest of each: Ecto 3.11 on Elixir 1.15 and OTP
 25, and Ecto 3.15 on Elixir 1.20 and OTP 29.
 
-<!-- not in examples/blog: the example depends on the adapter of its repository by path -->
+<!-- not in the examples: the example depends on the adapter of its repository by path -->
 ```elixir
   defp deps do
     [
@@ -55,12 +55,12 @@ agent: what code written for an SQL adapter gets wrong on Mnesia.
 of your project, and leaves the rest of that file as it is. In `mix.exs`, a
 dependency, then an entry in `project/0`:
 
-<!-- not in examples/blog: the example has no coding agent, and syncs no rules -->
+<!-- not in the examples: the example has no coding agent, and syncs no rules -->
 ```elixir
 {:usage_rules, "~> 1.3", only: :dev, runtime: false}
 ```
 
-<!-- not in examples/blog: the example has no coding agent, and syncs no rules -->
+<!-- not in the examples: the example has no coding agent, and syncs no rules -->
 ```elixir
 usage_rules: [file: "AGENTS.md", usage_rules: [:ecto3_mnesia]]
 ```
@@ -68,37 +68,12 @@ usage_rules: [file: "AGENTS.md", usage_rules: [:ecto3_mnesia]]
 Then, and again after each update of ecto3_mnesia, `mix usage_rules.sync`
 shows what it is about to write, and asks; in a script, it needs `--yes`.
 
-## Migrate to 0.3
+## Upgrading
 
-You can follow [these steps](guides/migrate_to_03.md) to migrate from 0.2 to 0.3 version as it provides some breaking changes.
-
-## From the old API
-
-`mix mnesia.migrate`, `Ecto.Adapters.Mnesia.Migration.create_table/2` and
-`__record_name__/0` are gone: migrations create every table. An application
-that created its tables with them writes a migration per table, with
-`create_if_not_exists`, which leaves a table that exists as it is, its
-records included:
-
-<!-- not in examples/blog: the upgrade of an application made with the old API, which the example never used -->
-```elixir
-defmodule MyApp.Repo.Migrations.CreatePosts do
-  use Ecto.Migration
-
-  def change do
-    create_if_not_exists table(:posts) do
-      add :title, :string
-    end
-  end
-end
-```
-
-Such a table keeps working as it was made: its record name (the schema's
-module, or what `__record_name__/0` gave) and its attributes are read from
-Mnesia, its primary key from the schema. The foreign keys that the old API
-stored are converted when the repository starts, and checked as those of
-`references/2`. A table that does not exist raises
-`Ecto.Adapters.Mnesia.Error` with `{:no_exists, table}`.
+- [From 0.3 to 1.0](guides/upgrading.md): the requirements, a migration
+  per table in place of `mix mnesia.migrate`, and what behaves otherwise.
+- [From 0.2 to 0.3](guides/migrate_to_03.md): a script for the records of
+  0.2.
 
 ## Tests
 

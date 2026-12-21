@@ -31,7 +31,8 @@ reaches a working repository from the guide alone; in a new project,
 Out of scope: the guide to upgrade from 0.3 to 1.0, the package's links and
 the publishing of HexDocs, all in
 [#14](https://github.com/jeanparpaillon/ecto3_mnesia/issues/14).
-`guides/migrate_to_03.md` stays as it is until then.
+`guides/migrate_to_03.md` stays as it is until then; #14 added
+`guides/upgrading.md` ([releasing.md](releasing.md) §3.3).
 
 ## 2. Prior art
 
@@ -101,23 +102,27 @@ the publishing of HexDocs, all in
     which `where` reads by key or by index, and the measured speed table now
     in the README; what is not supported (fragments, aggregates,
     `many_to_many`, `left_join`, `insert_all` placeholders).
-  - Grouped as "Guides", then "Upgrading" (`migrate_to_03.md`, and the
-    guide of #14 later).
+  - Grouped as "Guides", then "Upgrading": `upgrading.md`, from 0.3 to
+    1.0, which took over the README's section "From the old API"
+    ([releasing.md](releasing.md) §3.3), then `migrate_to_03.md`. The
+    README's "Upgrading" links to both.
 - **Testing is in the getting-started guide.** There is no sandbox:
   `Ecto.Adapters.SQL.Sandbox` is SQL's, and Mnesia cannot roll back a test
   without serialising every table. The guide shows what the example does: a
   Mnesia directory for the tests, migrated before `mix test`, and tests that
   clean their own rows, with `async: false` on shared tables.
-- **The Elixir code of a published page is quoted from `examples/blog`.**
+- **The Elixir code of a published page is quoted from the examples.**
   This is erlang-dbus's rule. A test of the adapter (`test/docs_test.exs`)
   reads each ```` ```elixir ```` block of the README, the guides and
   `usage-rules.md`, and fails when its lines are not found one after
-  another, ignoring indentation, in a file of `examples/blog`. CI already
-  compiles, migrates, tests and rolls back the example, so the code of the
-  pages runs. Code that must not run, such as a migration that raises, is in
+  another, ignoring indentation, in a file of `examples/blog`, or of
+  `examples/upgrade`, which the guide from 0.3 quotes
+  ([releasing.md](releasing.md) §3.3). CI already compiles, migrates, tests
+  and rolls back the blog, and runs the upgrade, so the code of the pages
+  runs. Code that must not run, such as a migration that raises, is in
   a block with another language, `text`. A block that is right but cannot be
   in the example, such as the dependency line, which the example writes as
-  a path, follows a line `<!-- not in examples/blog: <reason> -->`, hidden on
+  a path, follows a line `<!-- not in the examples: <reason> -->`, hidden on
   HexDocs: the test skips it, and fails on an empty reason. The example grows to cover what
   the guides show.
 - **Links.** A published page links to another published page or file with a

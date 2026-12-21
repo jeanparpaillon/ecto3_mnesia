@@ -1,19 +1,22 @@
 defmodule Ecto.Adapters.Mnesia.DocsTest do
   # The pages a user reads say what the code does (docs/documentation.md §3).
-  # Their Elixir is quoted from examples/blog, which CI compiles, migrates,
-  # tests and rolls back: a block that is not there has not run. Their links
+  # Their Elixir is quoted from the examples, which CI runs: examples/blog
+  # compiles, migrates, tests and rolls back, and examples/upgrade moves from
+  # 0.3 to 1.0. A block that is not there has not run. Their links
   # to this repository on GitHub name files that exist. ExDoc checks the
   # relative links (`mix docs --warnings-as-errors`), not these.
   use ExUnit.Case, async: true
 
   @root Path.expand("..", __DIR__)
-  @example Path.join(@root, "examples/blog")
+  @blog Path.join(@root, "examples/blog")
+  # The application on 0.3, then on 1.0.
+  @upgrade Path.join(@root, "examples/upgrade/{before,after}")
 
   # A block that cannot be in the example says why on the line before it.
-  @exempt ~r/^<!-- not in examples\/blog: (?<reason>.*\S.*) -->$/
+  @exempt ~r/^<!-- not in the examples: (?<reason>.*\S.*) -->$/
   @github ~r{https://github\.com/jeanparpaillon/ecto3_mnesia/(?:blob|tree)/master/(?<path>[^\s)#"'>`]+)}
 
-  test "every Elixir block of a page is quoted from examples/blog" do
+  test "every Elixir block of a page is quoted from the examples" do
     sources = example_sources()
 
     failures =
@@ -42,7 +45,7 @@ defmodule Ecto.Adapters.Mnesia.DocsTest do
     failures =
       for page <- pages(),
           {text, n} <- page |> File.read!() |> String.split("\n") |> Enum.with_index(1),
-          String.starts_with?(String.trim(text), "<!-- not in examples/blog"),
+          String.starts_with?(String.trim(text), "<!-- not in the examples"),
           not Regex.match?(@exempt, String.trim(text)),
           do: "#{relative(page)}:#{n}: write the reason after the colon"
 
@@ -72,11 +75,11 @@ defmodule Ecto.Adapters.Mnesia.DocsTest do
   end
 
   defp example_sources do
-    [Path.join(@example, "mix.exs")]
-    |> Kernel.++(
-      Path.wildcard(Path.join(@example, "{config,lib,priv,scripts,test}/**/*.{ex,exs}"))
-    )
-    |> Enum.map(&{relative(&1), normalize(File.read!(&1))})
+    for example <- [@blog, @upgrade],
+        file <-
+          Path.wildcard(Path.join(example, "mix.exs")) ++
+            Path.wildcard(Path.join(example, "{config,lib,priv,scripts,test}/**/*.{ex,exs}")),
+        do: {relative(file), normalize(File.read!(file))}
   end
 
   # The ```elixir blocks of a page, each with the line of its fence, but those
@@ -127,7 +130,7 @@ defmodule Ecto.Adapters.Mnesia.DocsTest do
       nil
     else
       where = if found == 0, do: "in no file", else: "after #{found} lines found in #{file}"
-      "#{inspect(Enum.at(lines, found))} is not in examples/blog, #{where}"
+      "#{inspect(Enum.at(lines, found))} is not in the examples, #{where}"
     end
   end
 

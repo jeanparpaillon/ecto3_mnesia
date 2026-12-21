@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [tbd]
 
+* A guide, "Upgrading from 0.3 to 1.0": the requirements, a migration per
+  table with `create_if_not_exists` in place of `mix mnesia.migrate`, what
+  stays as it is, and what behaves otherwise. It takes over the README's
+  "From the old API". `examples/upgrade` is an application on 0.3.0 from
+  Hex, then on 1.0, which CI runs on Elixir 1.15 and OTP 25: the records,
+  the timestamps and the foreign key that 0.3.0 wrote are read by the
+  package
+
 * The package links to GitHub, and its documentation to the source of its
   version. CI builds it, checks that it holds every file of `lib/` and
   nothing git does not track, and runs `examples/blog` and a new project on
