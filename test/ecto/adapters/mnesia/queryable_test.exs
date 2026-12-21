@@ -714,4 +714,56 @@ defmodule Ecto.Adapters.MnesiaQueryableIntegrationTest do
       :mnesia.clear_table(@table_name)
     end
   end
+
+  # A query without a limit used to stop after 10 rows: 25 rows, so that a
+  # test fails if any cap comes back.
+  describe "a query without a limit, on more rows than a page" do
+    @rows 25
+
+    setup do
+      {:atomic, _} =
+        :mnesia.transaction(fn ->
+          for id <- 1..@rows do
+            :ok = :mnesia.write(@table_name, {TestSchema, id, "field #{id}"}, :write)
+          end
+        end)
+
+      on_exit(fn -> :mnesia.clear_table(@table_name) end)
+    end
+
+    test "Repo.all/1 returns every row" do
+      assert Enum.map(Repo.all(TestSchema), & &1.id) == Enum.to_list(1..@rows)
+    end
+
+    test "an offset alone skips, and returns the rest" do
+      assert Enum.map(Repo.all(from(s in TestSchema, offset: 5)), & &1.id) ==
+               Enum.to_list(6..@rows)
+    end
+
+    test "a limit above 10 returns that many" do
+      assert Enum.map(Repo.all(from(s in TestSchema, limit: 20)), & &1.id) ==
+               Enum.to_list(1..20)
+    end
+
+    test "Repo.update_all/2 updates every row" do
+      assert {@rows, _} = Repo.update_all(TestSchema, set: [field: "updated"])
+
+      assert Enum.map(:mnesia.dirty_match_object(@table_name, {TestSchema, :_, :_}), &elem(&1, 2)) ==
+               List.duplicate("updated", @rows)
+    end
+
+    test "Repo.delete_all/1 deletes every row" do
+      assert {@rows, nil} = Repo.delete_all(TestSchema)
+      assert :mnesia.table_info(@table_name, :size) == 0
+    end
+
+    test "Repo.stream/2 returns every row" do
+      {:ok, ids} =
+        Repo.transaction(fn ->
+          TestSchema |> Repo.stream() |> Enum.map(& &1.id)
+        end)
+
+      assert ids == Enum.to_list(1..@rows)
+    end
+  end
 end

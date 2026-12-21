@@ -124,14 +124,27 @@ defmodule Ecto.Adapters.Mnesia do
     result
   end
 
+  # `prepare/2` answers `:cache`, so Ecto passes `{:cache, …}` then
+  # `{:cached, …}`, as to `execute/5`; `{:nocache, …}` was the only shape
+  # matched, and every stream failed.
   @impl Ecto.Adapter.Queryable
-  def stream(
-        _adapter_meta,
-        _query_meta,
-        {:nocache, %Mnesia.Query{query: query, answers: answers}},
-        params,
-        _opts
-      ) do
+  def stream(adapter_meta, query_meta, {:cache, update, prepared}, params, opts) do
+    update.(prepared)
+    stream(adapter_meta, query_meta, {:nocache, prepared}, params, opts)
+  end
+
+  def stream(adapter_meta, query_meta, {:cached, _update, _reset, cached}, params, opts) do
+    stream(adapter_meta, query_meta, {:nocache, cached}, params, opts)
+  end
+
+  def stream(_adapter_meta, _query_meta, {:nocache, prepared}, params, _opts) do
+    # Ecto reads a stream as chunks of `{count, rows}`: the rows are read in
+    # one transaction, so they are one chunk.
+    rows = stream_rows(prepared, params)
+    [{length(rows), rows}]
+  end
+
+  defp stream_rows(%Mnesia.Query{query: query, answers: answers}, params) do
     case :mnesia.transaction(fn ->
            query.(params)
            |> answers.(params)

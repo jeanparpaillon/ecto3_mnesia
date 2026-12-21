@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it is read and written in one transaction
 * Fix: `Repo.all/2` no longer returns `[]` when Mnesia restarts its
   transaction on a lock conflict
+* Fix: a query without `limit` returns every row, not 10; `update_all` and
+  `delete_all` update and delete every row they match, not 10 of them
+* Fix: `Repo.stream/2` returns the rows, instead of failing every time
 
 ### 0.3.0
 

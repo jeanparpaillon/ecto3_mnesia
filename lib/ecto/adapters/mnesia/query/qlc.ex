@@ -52,39 +52,54 @@ defmodule Ecto.Adapters.Mnesia.Query.Qlc do
     end
   end
 
+  # A query without `limit` returns every answer: `:all` stands for no limit.
+  # (It used to stand for 10, which capped `all`, `update_all` and `delete_all`
+  # without a word.)
   @spec answers(limit :: query_expr() | nil, offset :: query_expr() | nil) ::
           (query_handle :: :qlc.query_handle(), params :: list() -> Enumerable.t())
   def answers(limit, offset) do
     fn query, params ->
-      Stream.resource(
-        fn ->
-          limit = unbind_limit(limit, params)
-          offset = unbind_offset(offset, params)
-          cursor = :qlc.cursor(query)
+      case {unbind_limit(limit, params), unbind_offset(offset, params)} do
+        # Neither limit nor offset: no cursor, so no process for it.
+        {:all, 0} -> :qlc.e(query)
+        {limit, offset} -> cursor_answers(query, limit, offset)
+      end
+    end
+  end
 
-          if offset > 0 do
-            _ = :qlc.next_answers(cursor, offset)
+  defp cursor_answers(query, limit, offset) do
+    Stream.resource(
+      fn ->
+        cursor = :qlc.cursor(query)
+
+        if offset > 0 do
+          _ = :qlc.next_answers(cursor, offset)
+        end
+
+        {cursor, limit}
+      end,
+      fn
+        {_cursor, 0} = acc ->
+          {:halt, acc}
+
+        {cursor, :all} = acc ->
+          case :qlc.next_answers(cursor, :all_remaining) do
+            [] -> {:halt, acc}
+            results -> {results, {cursor, 0}}
           end
 
-          {cursor, limit}
-        end,
-        fn
-          {_cursor, 0} = acc ->
-            {:halt, acc}
-
-          {cursor, limit} = acc ->
-            case :qlc.next_answers(cursor, limit) do
-              [] -> {:halt, acc}
-              results -> {results, {cursor, max(0, limit - length(results))}}
-            end
-        end,
-        # The accumulator, not the cursor alone: when the stream is
-        # interrupted (Mnesia restarts a transaction on a lock conflict by
-        # exiting it), this is called with the last accumulator, and
-        # :qlc.delete_cursor/1 raised on it, turning the restart into a failure.
-        fn {cursor, _limit} -> :qlc.delete_cursor(cursor) end
-      )
-    end
+        {cursor, limit} = acc ->
+          case :qlc.next_answers(cursor, limit) do
+            [] -> {:halt, acc}
+            results -> {results, {cursor, max(0, limit - length(results))}}
+          end
+      end,
+      # The accumulator, not the cursor alone: when the stream is
+      # interrupted (Mnesia restarts a transaction on a lock conflict by
+      # exiting it), this is called with the last accumulator, and
+      # :qlc.delete_cursor/1 raised on it, turning the restart into a failure.
+      fn {cursor, _limit} -> :qlc.delete_cursor(cursor) end
+    )
   end
 
   defp build_query(select, joins, filters, context) do
@@ -125,7 +140,7 @@ defmodule Ecto.Adapters.Mnesia.Query.Qlc do
 
   defp anno, do: :erl_anno.new(1)
 
-  defp unbind_limit(nil, _params), do: 10
+  defp unbind_limit(nil, _params), do: :all
 
   defp unbind_limit(%QueryExpr{expr: {:^, [], [param_index]}}, params) do
     Enum.at(params, param_index)
